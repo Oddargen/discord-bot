@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 import discord
 from discord import app_commands
 
-from discord_bot.cog import ModuleCog
-from discord_bot.errors import UserError
-from discord_bot.modules.tags.repository import TagRepository
-from discord_bot.ui import embeds
-from discord_bot.utils.text import truncate
+from cog import ModuleCog
+from errors import UserError
+from modules.tags.repository import TagRepository
+from ui import embeds
+from utils.text import truncate
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 TAG_NAME_PATTERN = re.compile(r"^[a-z0-9_-]{1,32}$")
 

@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pytest
 
-from discord_bot.utils.time import DurationError, format_duration, parse_duration
+from utils.time import DurationError, format_duration, parse_duration
 
 
 @pytest.mark.parametrize(

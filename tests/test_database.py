@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from discord_bot.database import Database, Migration, split_statements
+from database import Database, Migration, split_statements
 
 
 async def test_execute_and_fetch(database: Database) -> None:

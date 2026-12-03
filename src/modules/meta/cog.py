@@ -8,14 +8,14 @@ from typing import TYPE_CHECKING
 import discord
 from discord import app_commands
 
-from discord_bot import __version__
-from discord_bot.cog import ModuleCog
-from discord_bot.ui import embeds
-from discord_bot.utils.text import truncate
-from discord_bot.utils.time import format_duration
+from cog import ModuleCog
+from ui import embeds
+from utils.text import truncate
+from utils.time import format_duration
+from version import __version__
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 
 class MetaCog(ModuleCog):

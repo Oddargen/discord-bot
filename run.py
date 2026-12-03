@@ -9,7 +9,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
 
 def _run() -> int:
-    from discord_bot.__main__ import main
+    from main import main
 
     return main()
 

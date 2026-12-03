@@ -1,6 +1,6 @@
 """Discovery and selection of independent bot modules.
 
-A module is a package under :mod:`discord_bot.modules` that exports:
+A module is a package under :mod:`modules` that exports:
 
 * ``MODULE``: a :class:`ModuleMetadata` instance;
 * ``async def setup(bot)``: the discord.py extension entry point.
@@ -17,11 +17,11 @@ import pkgutil
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
-from discord_bot.errors import ModuleDefinitionError
+from errors import ModuleDefinitionError
 
 logger = logging.getLogger(__name__)
 
-MODULES_PACKAGE = "discord_bot.modules"
+MODULES_PACKAGE = "modules"
 
 
 @dataclass(frozen=True, slots=True)

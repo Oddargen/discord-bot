@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from discord_bot.modules.welcome.cog import WelcomeCog
-from discord_bot.modules.welcome.migrations import MIGRATIONS
-from discord_bot.registry import ModuleMetadata
+from modules.welcome.cog import WelcomeCog
+from modules.welcome.migrations import MIGRATIONS
+from registry import ModuleMetadata
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 MODULE = ModuleMetadata(
     name="welcome",

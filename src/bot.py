@@ -7,11 +7,11 @@ import logging
 import discord
 from discord.ext import commands
 
-from discord_bot.config import Settings
-from discord_bot.database import Database
-from discord_bot.errors import ModuleError
-from discord_bot.handlers import handle_app_command_error
-from discord_bot.registry import ModuleInfo, discover_modules, select_modules
+from config import Settings
+from database import Database
+from errors import ModuleError
+from handlers import handle_app_command_error
+from registry import ModuleInfo, discover_modules, select_modules
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ know anything about features, so adding one never means editing the core.
 ## Highlights
 
 - **Slash commands only**, with guild-scoped sync for instant updates while developing.
-- **Auto-discovered modules**: drop a package in `src/discord_bot/modules/` and it loads.
+- **Auto-discovered modules**: drop a package in `src/modules/` and it loads.
 - **Enable, disable and hot-swap modules** from Discord (`/module load|unload|reload`).
 - **SQLite persistence** with per-module migrations applied at load time.
 - **Consistent UX**: shared embeds, centralized error handling, English-only code and docs.
@@ -30,8 +30,8 @@ know anything about features, so adding one never means editing the core.
 
 ```text
 .
-├── src/discord_bot/
-│   ├── __main__.py          # python -m discord_bot
+├── src/
+│   ├── main.py              # python -m main
 │   ├── bot.py               # Bot subclass: module loading, command sync, lifecycle
 │   ├── config.py            # Typed settings from environment / .env
 │   ├── database.py          # aiosqlite wrapper + per-module migrations
@@ -39,6 +39,8 @@ know anything about features, so adding one never means editing the core.
 │   ├── handlers.py          # Global slash-command error handling
 │   ├── cog.py               # ModuleCog base class
 │   ├── scaffold.py          # Module generator
+│   ├── log_setup.py         # Logging configuration
+│   ├── version.py           # Package version
 │   ├── ui/embeds.py         # Shared embed styles
 │   ├── utils/               # Duration parsing, templates, truncation
 │   └── modules/
@@ -48,7 +50,7 @@ know anything about features, so adding one never means editing the core.
 │       ├── welcome/
 │       └── admin/
 ├── tests/
-├── scripts/new_module.py    # Thin wrapper around discord_bot.scaffold
+├── scripts/new_module.py    # Thin wrapper around scaffold
 ├── Dockerfile
 └── pyproject.toml
 ```
@@ -82,7 +84,7 @@ cp .env.example .env
 python -m venv .venv
 source .venv/bin/activate
 pip install -e .
-python -m discord_bot
+python -m main
 ```
 
 On first start, set `DISCORD_GUILD_IDS` to your test server ID. Guild commands are
@@ -110,11 +112,11 @@ All settings are read from environment variables, or from `.env` in the working 
 
 ## How modules work
 
-A module is a Python package under `src/discord_bot/modules/` that exports two things:
+A module is a Python package under `src/modules/` that exports two things:
 
 ```python
-# src/discord_bot/modules/example/__init__.py
-from discord_bot.registry import ModuleMetadata
+# src/modules/example/__init__.py
+from registry import ModuleMetadata
 
 MODULE = ModuleMetadata(
     name="example",  # must match the package name
@@ -129,7 +131,7 @@ async def setup(bot) -> None:  # discord.py extension entry point
     await bot.add_cog(ExampleCog(bot))
 ```
 
-The registry imports every package in `src/discord_bot/modules/`, validates the
+The registry imports every package in `src/modules/`, validates the
 metadata and loads it. A broken module raises at startup instead of being skipped
 silently, so mistakes are visible immediately.
 
@@ -143,7 +145,7 @@ A module that needs storage declares its own migrations and applies them in `set
 
 ```python
 # migrations.py
-from discord_bot.database import Migration
+from database import Migration
 
 MIGRATIONS = [
     Migration(1, "CREATE TABLE IF NOT EXISTS example_config (guild_id INTEGER PRIMARY KEY);"),
@@ -180,7 +182,7 @@ Then restart the bot (or run `/module load alerts`) and the module is live.
 The generator validates the name, creates `__init__.py`, `cog.py` and optionally
 `migrations.py`, and produces code that passes Ruff and the test suite.
 
-To add one manually, create `src/discord_bot/modules/<name>/` with the two exports
+To add one manually, create `src/modules/<name>/` with the two exports
 shown above; no registration step is needed.
 
 ## Docker

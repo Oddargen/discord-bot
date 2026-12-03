@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from discord_bot.errors import ModuleDefinitionError
-from discord_bot.registry import ModuleInfo, ModuleMetadata, discover_modules, select_modules
+from errors import ModuleDefinitionError
+from registry import ModuleInfo, ModuleMetadata, discover_modules, select_modules
 
 EXPECTED_MODULES = {"admin", "meta", "moderation", "tags", "welcome"}
 
@@ -16,7 +16,7 @@ def test_discovers_shipped_modules() -> None:
     assert [info.name for info in infos] == sorted(info.name for info in infos)
     for info in infos:
         assert info.metadata.description
-        assert info.extension == f"discord_bot.modules.{info.name}"
+        assert info.extension == f"modules.{info.name}"
 
 
 def test_select_defaults_to_enabled_modules() -> None:

@@ -23,11 +23,12 @@ dev = [
 ]
 
 [project.scripts]
-discord-bot = "discord_bot.__main__:main"
-discord-bot-new-module = "discord_bot.scaffold:main"
+discord-bot = "main:main"
+discord-bot-new-module = "scaffold:main"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/discord_bot"]
+only-include = ["src"]
+sources = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -42,9 +43,6 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "SIM", "RUF"]
-
-[tool.ruff.lint.isort]
-known-first-party = ["discord_bot"]
 
 [tool.ruff.format]
 quote-style = "double"

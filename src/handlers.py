@@ -7,8 +7,8 @@ import logging
 import discord
 from discord import app_commands
 
-from discord_bot.errors import UserError
-from discord_bot.ui import embeds
+from errors import UserError
+from ui import embeds
 
 logger = logging.getLogger(__name__)
 

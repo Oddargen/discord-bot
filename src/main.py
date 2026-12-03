@@ -1,4 +1,4 @@
-"""Run the bot with ``python -m discord_bot``."""
+"""Run the bot with ``python -m main``."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import sys
 import discord
 from pydantic import ValidationError
 
-from discord_bot.bot import DiscordBot
-from discord_bot.config import Settings
-from discord_bot.errors import ModuleError
-from discord_bot.logging import configure_logging
+from bot import DiscordBot
+from config import Settings
+from errors import ModuleError
+from log_setup import configure_logging
 
 logger = logging.getLogger(__name__)
 

@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from discord_bot.database import Database
+from database import Database
 
 
 @dataclass(frozen=True, slots=True)

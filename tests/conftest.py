@@ -6,8 +6,8 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from discord_bot.config import Settings
-from discord_bot.database import Database
+from config import Settings
+from database import Database
 
 
 @pytest.fixture

@@ -9,14 +9,14 @@ import discord
 from discord import app_commands
 from discord.ext import commands
 
-from discord_bot.cog import ModuleCog
-from discord_bot.errors import UserError
-from discord_bot.modules.welcome.repository import WelcomeRepository
-from discord_bot.ui import embeds
-from discord_bot.utils.text import render_template
+from cog import ModuleCog
+from errors import UserError
+from modules.welcome.repository import WelcomeRepository
+from ui import embeds
+from utils.text import render_template
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 logger = logging.getLogger(__name__)
 

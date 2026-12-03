@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from discord_bot.database import Database
+from database import Database
 
 
 @dataclass(frozen=True, slots=True)

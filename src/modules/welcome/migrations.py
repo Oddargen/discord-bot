@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from discord_bot.database import Migration
+from database import Migration
 
 MIGRATIONS = [
     Migration(

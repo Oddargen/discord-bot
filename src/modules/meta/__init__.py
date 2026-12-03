@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from discord_bot.modules.meta.cog import MetaCog
-from discord_bot.registry import ModuleMetadata
+from modules.meta.cog import MetaCog
+from registry import ModuleMetadata
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 MODULE = ModuleMetadata(
     name="meta",

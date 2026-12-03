@@ -8,13 +8,13 @@ from typing import TYPE_CHECKING
 import discord
 from discord import app_commands
 
-from discord_bot.cog import ModuleCog
-from discord_bot.errors import ModuleError, UserError
-from discord_bot.ui import embeds
-from discord_bot.utils.text import truncate
+from cog import ModuleCog
+from errors import ModuleError, UserError
+from ui import embeds
+from utils.text import truncate
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 logger = logging.getLogger(__name__)
 

@@ -9,15 +9,15 @@ from typing import TYPE_CHECKING
 import discord
 from discord import app_commands
 
-from discord_bot.cog import ModuleCog
-from discord_bot.errors import UserError
-from discord_bot.modules.moderation.repository import ModerationRepository
-from discord_bot.ui import embeds
-from discord_bot.utils.text import truncate
-from discord_bot.utils.time import DurationError, format_duration, parse_duration
+from cog import ModuleCog
+from errors import UserError
+from modules.moderation.repository import ModerationRepository
+from ui import embeds
+from utils.text import truncate
+from utils.time import DurationError, format_duration, parse_duration
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 logger = logging.getLogger(__name__)
 

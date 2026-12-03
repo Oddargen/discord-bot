@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from discord_bot.scaffold import class_name_for, create_module, module_files, validate
+from scaffold import class_name_for, create_module, module_files, validate
 
 
 def test_class_name() -> None:
@@ -31,7 +31,7 @@ def test_database_module_files_compile() -> None:
 
 def test_create_module(tmp_path: Path) -> None:
     directory = create_module(tmp_path, "alerts", "Sends alerts")
-    assert directory == tmp_path / "src" / "discord_bot" / "modules" / "alerts"
+    assert directory == tmp_path / "src" / "modules" / "alerts"
     assert (directory / "__init__.py").is_file()
     assert (directory / "cog.py").is_file()
     assert not (directory / "migrations.py").exists()

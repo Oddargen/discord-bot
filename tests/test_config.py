@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from pydantic import ValidationError
 
-from discord_bot.config import Settings
+from config import Settings
 
 
 def make_settings(**env: str) -> Settings:

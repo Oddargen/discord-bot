@@ -19,4 +19,4 @@ USER bot
 
 VOLUME ["/data"]
 
-CMD ["python", "-m", "discord_bot"]
+CMD ["python", "-m", "main"]

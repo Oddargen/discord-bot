@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from discord_bot.modules.tags.cog import TagsCog
-from discord_bot.modules.tags.migrations import MIGRATIONS
-from discord_bot.registry import ModuleMetadata
+from modules.tags.cog import TagsCog
+from modules.tags.migrations import MIGRATIONS
+from registry import ModuleMetadata
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 MODULE = ModuleMetadata(
     name="tags",

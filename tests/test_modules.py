@@ -6,9 +6,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from discord_bot.bot import DiscordBot
-from discord_bot.config import Settings
-from discord_bot.errors import ModuleError
+from bot import DiscordBot
+from config import Settings
+from errors import ModuleError
 
 EXPECTED_TOP_LEVEL = {
     "about",

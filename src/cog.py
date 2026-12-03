@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar
 from discord.ext import commands
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 
 class ModuleCog(commands.Cog):

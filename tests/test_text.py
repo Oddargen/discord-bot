@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from discord_bot.utils.text import render_template, truncate
+from utils.text import render_template, truncate
 
 
 def test_render_template_replaces_known_values() -> None:

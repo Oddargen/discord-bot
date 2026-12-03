@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from discord_bot.database import Database
-from discord_bot.modules.moderation.migrations import MIGRATIONS as MODERATION_MIGRATIONS
-from discord_bot.modules.moderation.repository import ModerationRepository
-from discord_bot.modules.tags.migrations import MIGRATIONS as TAGS_MIGRATIONS
-from discord_bot.modules.tags.repository import TagRepository
-from discord_bot.modules.welcome.migrations import MIGRATIONS as WELCOME_MIGRATIONS
-from discord_bot.modules.welcome.repository import WelcomeRepository
+from database import Database
+from modules.moderation.migrations import MIGRATIONS as MODERATION_MIGRATIONS
+from modules.moderation.repository import ModerationRepository
+from modules.tags.migrations import MIGRATIONS as TAGS_MIGRATIONS
+from modules.tags.repository import TagRepository
+from modules.welcome.migrations import MIGRATIONS as WELCOME_MIGRATIONS
+from modules.welcome.repository import WelcomeRepository
 
 
 async def test_moderation_warnings(database: Database) -> None:

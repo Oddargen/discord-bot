@@ -1,6 +1,6 @@
 """Scaffold a new module package.
 
-Used by ``python -m discord_bot.scaffold`` (or ``scripts/new_module.py``) to
+Used by ``python -m scaffold`` (or ``scripts/new_module.py``) to
 create a module that already follows the module contract.
 """
 
@@ -20,11 +20,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from discord_bot.modules.{name}.cog import {class_name}
-{migrations_import}from discord_bot.registry import ModuleMetadata
+from modules.{name}.cog import {class_name}
+{migrations_import}from registry import ModuleMetadata
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 MODULE = ModuleMetadata(
     name="{name}",
@@ -46,10 +46,10 @@ from typing import TYPE_CHECKING
 import discord
 from discord import app_commands
 
-from discord_bot.cog import ModuleCog
+from cog import ModuleCog
 
 if TYPE_CHECKING:
-    from discord_bot.bot import DiscordBot
+    from bot import DiscordBot
 
 
 class {class_name}(ModuleCog):
@@ -71,7 +71,7 @@ MIGRATIONS_TEMPLATE = '''"""Database schema owned by the {name} module."""
 
 from __future__ import annotations
 
-from discord_bot.database import Migration
+from database import Migration
 
 MIGRATIONS = [
     Migration(
@@ -114,9 +114,7 @@ def module_files(name: str, description: str, *, with_database: bool = False) ->
             description=description,
             name=name,
             class_name=class_name,
-            migrations_import="from discord_bot.modules."
-            + name
-            + ".migrations import MIGRATIONS\n",
+            migrations_import="from modules." + name + ".migrations import MIGRATIONS\n",
             description_literal=json.dumps(description),
             requires_database=True,
             migrate_call="    await bot.db.migrate(MODULE.name, MIGRATIONS)\n",
@@ -153,7 +151,7 @@ def create_module(
     force: bool = False,
 ) -> Path:
     files = module_files(name, description, with_database=with_database)
-    directory = root / "src" / "discord_bot" / "modules" / name
+    directory = root / "src" / "modules" / name
     if directory.exists() and not force:
         raise FileExistsError(f"{directory} already exists (use --force to overwrite).")
 
