@@ -1,0 +1,95 @@
+"""The bot loads every shipped module and can hot-swap them at runtime."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+import pytest
+
+from discord_bot.bot import DiscordBot
+from discord_bot.config import Settings
+from discord_bot.errors import ModuleError
+
+EXPECTED_TOP_LEVEL = {
+    "about",
+    "ban",
+    "clearwarnings",
+    "help",
+    "kick",
+    "modlog",
+    "module",
+    "ping",
+    "purge",
+    "sync",
+    "tag",
+    "timeout",
+    "unban",
+    "untimeout",
+    "uptime",
+    "warn",
+    "warnings",
+    "welcome",
+}
+
+
+@pytest.fixture
+async def bot(settings: Settings) -> AsyncIterator[DiscordBot]:
+    instance = DiscordBot(settings)
+    await instance.setup_hook()
+    try:
+        yield instance
+    finally:
+        await instance.close()
+
+
+def command_names(bot: DiscordBot) -> set[str]:
+    return {command.name for command in bot.tree.get_commands()}
+
+
+async def test_all_modules_load(bot: DiscordBot) -> None:
+    assert set(bot.loaded_modules) == {"admin", "meta", "moderation", "tags", "welcome"}
+    assert command_names(bot) == EXPECTED_TOP_LEVEL
+
+
+async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
+    rows = await bot.db.fetchall("SELECT name FROM sqlite_master WHERE type = 'table'")
+    tables = {row["name"] for row in rows}
+    assert {"moderation_warnings", "moderation_config", "tags", "welcome_config"} <= tables
+
+
+async def test_module_can_be_unloaded_and_reloaded(bot: DiscordBot) -> None:
+    await bot.unload_module("tags")
+    assert "tags" not in bot.loaded_modules
+    assert "tag" not in command_names(bot)
+
+    await bot.load_module(bot.available_modules["tags"])
+    assert "tags" in bot.loaded_modules
+    assert "tag" in command_names(bot)
+
+
+async def test_reload_keeps_module_loaded(bot: DiscordBot) -> None:
+    await bot.reload_module("meta")
+    assert "meta" in bot.loaded_modules
+    assert "ping" in command_names(bot)
+
+
+async def test_unload_unknown_module_raises(bot: DiscordBot) -> None:
+    with pytest.raises(ModuleError):
+        await bot.unload_module("nope")
+
+
+async def test_disabled_module_is_not_loaded() -> None:
+    settings = Settings(
+        DISCORD_TOKEN="test-token",
+        SYNC_COMMANDS=False,
+        DATABASE_PATH=":memory:",
+        DISABLED_MODULES="welcome",
+    )
+    instance = DiscordBot(settings)
+    await instance.setup_hook()
+    try:
+        assert "welcome" in instance.available_modules
+        assert "welcome" not in instance.loaded_modules
+        assert "welcome" not in command_names(instance)
+    finally:
+        await instance.close()

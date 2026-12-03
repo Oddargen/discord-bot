@@ -1,0 +1,122 @@
+"""The bot itself: module loading, command sync and lifecycle."""
+
+from __future__ import annotations
+
+import logging
+
+import discord
+from discord.ext import commands
+
+from discord_bot.config import Settings
+from discord_bot.database import Database
+from discord_bot.errors import ModuleError
+from discord_bot.handlers import handle_app_command_error
+from discord_bot.registry import ModuleInfo, discover_modules, select_modules
+
+logger = logging.getLogger(__name__)
+
+
+class DiscordBot(commands.Bot):
+    """A discord.py bot whose features live in independently loadable modules."""
+
+    def __init__(self, settings: Settings, *, database: Database | None = None) -> None:
+        intents = discord.Intents.default()
+        intents.members = True
+
+        super().__init__(
+            command_prefix=commands.when_mentioned,
+            intents=intents,
+            help_command=None,
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
+            owner_ids=set(settings.owner_ids) or None,
+            case_insensitive=True,
+        )
+        self.settings = settings
+        self.db = database or Database(settings.database_path)
+        self.started_at = discord.utils.utcnow()
+        self.available_modules: dict[str, ModuleInfo] = {}
+        self.loaded_modules: dict[str, ModuleInfo] = {}
+        self.tree.on_error = handle_app_command_error
+
+    async def setup_hook(self) -> None:
+        await self.db.connect()
+
+        discovered = discover_modules()
+        self.available_modules = {info.name: info for info in discovered}
+        selected = select_modules(
+            discovered,
+            enabled=self.settings.enabled_modules,
+            disabled=self.settings.disabled_modules,
+        )
+        for info in selected:
+            await self.load_module(info)
+
+        skipped = sorted(set(self.available_modules) - {info.name for info in selected})
+        if skipped:
+            logger.info("Modules not loaded: %s", ", ".join(skipped))
+
+        if self.settings.sync_commands:
+            await self.sync_app_commands()
+
+    async def load_module(self, info: ModuleInfo) -> None:
+        if info.name in self.loaded_modules:
+            return
+        await self.load_extension(info.extension)
+        self.loaded_modules[info.name] = info
+        logger.info("Loaded module %s v%s", info.name, info.metadata.version)
+
+    async def unload_module(self, name: str) -> None:
+        info = self.loaded_modules.get(name)
+        if info is None:
+            raise ModuleError(f"Module '{name}' is not loaded.")
+        await self.unload_extension(info.extension)
+        del self.loaded_modules[name]
+        logger.info("Unloaded module %s", name)
+
+    async def reload_module(self, name: str) -> None:
+        info = self.loaded_modules.get(name)
+        if info is None:
+            raise ModuleError(f"Module '{name}' is not loaded.")
+        await self.reload_extension(info.extension)
+        logger.info("Reloaded module %s", name)
+
+    async def sync_app_commands(self, guild: discord.Guild | None = None) -> int:
+        """Publish slash commands, either globally, to configured dev guilds or to one guild."""
+        if guild is not None:
+            self.tree.copy_global_to(guild=guild)
+            synced = await self.tree.sync(guild=guild)
+            logger.info("Synced %d command(s) to guild %s", len(synced), guild.id)
+            return len(synced)
+
+        if self.settings.guild_ids:
+            total = 0
+            for guild_id in self.settings.guild_ids:
+                target = discord.Object(id=guild_id)
+                self.tree.copy_global_to(guild=target)
+                synced = await self.tree.sync(guild=target)
+                total += len(synced)
+                logger.info("Synced %d command(s) to guild %s", len(synced), guild_id)
+            return total
+
+        synced = await self.tree.sync()
+        logger.info("Synced %d global command(s)", len(synced))
+        return len(synced)
+
+    async def on_ready(self) -> None:
+        if self.settings.bot_activity:
+            await self.change_presence(activity=discord.Game(name=self.settings.bot_activity))
+        user = self.user
+        logger.info(
+            "Connected as %s (%s) in %d guild(s)",
+            user,
+            user.id if user else "unknown",
+            len(self.guilds),
+        )
+
+    async def on_error(self, event_method: str, /, *args: object, **kwargs: object) -> None:
+        logger.error("Unhandled error in event %s", event_method, exc_info=True)
+
+    async def close(self) -> None:
+        await super().close()
+        await self.db.close()
+        logger.info("Bot stopped")

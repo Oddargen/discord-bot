@@ -1,0 +1,69 @@
+"""Settings are read from environment variables with forgiving CSV parsing."""
+
+from __future__ import annotations
+
+import pytest
+from pydantic import ValidationError
+
+from discord_bot.config import Settings
+
+
+def make_settings(**env: str) -> Settings:
+    return Settings(_env_file=None, **env)
+
+
+def test_defaults() -> None:
+    settings = make_settings(DISCORD_TOKEN="abc")
+    assert settings.token_value == "abc"
+    assert settings.guild_ids == []
+    assert settings.log_level == "INFO"
+    assert settings.sync_commands is True
+    assert settings.database_path.name == "bot.db"
+
+
+def test_csv_ids_and_modules() -> None:
+    settings = make_settings(
+        DISCORD_TOKEN="abc",
+        DISCORD_GUILD_IDS="1, 2,3",
+        OWNER_IDS="42",
+        DISABLED_MODULES=" Tags , Welcome ",
+    )
+    assert settings.guild_ids == [1, 2, 3]
+    assert settings.owner_ids == [42]
+    assert settings.disabled_modules == ["tags", "welcome"]
+
+
+def test_semicolon_separator() -> None:
+    settings = make_settings(DISCORD_TOKEN="abc", DISCORD_GUILD_IDS="1;2")
+    assert settings.guild_ids == [1, 2]
+
+
+def test_invalid_id_raises() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(DISCORD_TOKEN="abc", DISCORD_GUILD_IDS="not-an-id")
+
+
+def test_invalid_log_level_raises() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(DISCORD_TOKEN="abc", LOG_LEVEL="verbose")
+
+
+def test_log_level_is_normalised() -> None:
+    assert make_settings(DISCORD_TOKEN="abc", LOG_LEVEL="debug").log_level == "DEBUG"
+
+
+def test_token_is_required(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISCORD_TOKEN", raising=False)
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)
+
+
+def test_empty_optional_values_become_none() -> None:
+    settings = make_settings(DISCORD_TOKEN="abc", LOG_FILE="", BOT_ACTIVITY="  ")
+    assert settings.log_file is None
+    assert settings.bot_activity is None
+
+
+def test_token_is_hidden_in_repr() -> None:
+    settings = make_settings(DISCORD_TOKEN="super-secret")
+    assert "super-secret" not in repr(settings)
