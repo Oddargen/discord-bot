@@ -8,6 +8,7 @@ import logging
 import os
 import signal
 import sys
+import threading
 
 import discord
 from pydantic import ValidationError
@@ -23,6 +24,7 @@ logger = logging.getLogger(__name__)
 SHUTDOWN_GRACE = 15
 
 _shutdown_tasks: set[asyncio.Task[None]] = set()
+_force_exit_timer: threading.Timer | None = None
 
 
 def _force_exit() -> None:
@@ -32,23 +34,34 @@ def _force_exit() -> None:
     os._exit(0)
 
 
+def _arm_force_exit() -> None:
+    """Run the watchdog on its own thread so a blocked event loop cannot stall it."""
+    global _force_exit_timer
+    if _force_exit_timer is not None:
+        return
+    _force_exit_timer = threading.Timer(SHUTDOWN_GRACE, _force_exit)
+    _force_exit_timer.daemon = True
+    _force_exit_timer.start()
+
+
 async def run_bot(settings: Settings) -> None:
     status = await fetch_intent_status(settings.token_value)
     bot = DiscordBot(settings, intents=build_intents(status))
 
     loop = asyncio.get_running_loop()
     shutdown_requested = False
+    shutdown_task: asyncio.Task[None] | None = None
 
     def request_shutdown() -> None:
-        nonlocal shutdown_requested
+        nonlocal shutdown_requested, shutdown_task
         if shutdown_requested:
             return
         shutdown_requested = True
         logger.info("Shutdown requested, closing the bot")
-        loop.call_later(SHUTDOWN_GRACE, _force_exit)
-        task = asyncio.create_task(bot.close())
-        _shutdown_tasks.add(task)
-        task.add_done_callback(_shutdown_tasks.discard)
+        _arm_force_exit()
+        shutdown_task = asyncio.create_task(bot.close())
+        _shutdown_tasks.add(shutdown_task)
+        shutdown_task.add_done_callback(_shutdown_tasks.discard)
 
     for sig in (signal.SIGINT, signal.SIGTERM):
         with contextlib.suppress(NotImplementedError):  # Windows event loop
@@ -57,9 +70,14 @@ async def run_bot(settings: Settings) -> None:
     try:
         await bot.start(settings.token_value)
     finally:
-        loop.call_later(SHUTDOWN_GRACE, _force_exit)
-        if not bot.is_closed():
+        _arm_force_exit()
+        if shutdown_task is not None:
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(shutdown_task, timeout=SHUTDOWN_GRACE)
+        elif not bot.is_closed():
             await bot.close()
+        with contextlib.suppress(Exception):
+            await bot.db.close()
 
 
 def main() -> int:
@@ -76,13 +94,17 @@ def main() -> int:
         asyncio.run(run_bot(settings))
     except discord.LoginFailure:
         logger.error("Discord refused the token, check DISCORD_TOKEN")
-        return 1
+        code = 1
     except ModuleError as exc:
         logger.error("Module error: %s", exc)
-        return 1
+        code = 1
     except KeyboardInterrupt:
-        pass
-    return 0
+        code = 0
+
+    logging.shutdown()
+    # aiosqlite keeps a non-daemon thread; a hard exit avoids hanging the panel
+    # when a close task was cancelled before it could stop that thread.
+    os._exit(code)
 
 
 if __name__ == "__main__":

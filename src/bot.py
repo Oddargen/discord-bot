@@ -128,6 +128,8 @@ class DiscordBot(commands.Bot):
         logger.error("Unhandled error in event %s", event_method, exc_info=True)
 
     async def close(self) -> None:
-        await super().close()
-        await self.db.close()
-        logger.info("Bot stopped")
+        try:
+            await super().close()
+        finally:
+            await self.db.close()
+            logger.info("Bot stopped")
