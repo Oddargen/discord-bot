@@ -1,5 +1,16 @@
 # Discord Bot
 
+<p align="center">
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
+  <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
+  <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-104%20passed-3fb950" alt="Tests: 104 passed"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
+  <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
+  <a href="https://sillydev.co.uk/deploy?repository=https://github.com/Oddargen/discord-bot&amp;runtime=python"><img src="https://sillydev.co.uk/deploy/button.svg" alt="Deploy to Silly Development" height="20"></a>
+</p>
+
 A modular Discord bot built on [discord.py](https://github.com/Rapptz/discord.py).
 
 Every feature is an independent module: one folder with its own slash commands,
