@@ -62,9 +62,9 @@ know anything about features, so adding one never means editing the core.
 1. Open <https://discord.com/developers/applications> and create an application.
 2. In **Bot**, copy the token and reset it if it was ever shared.
 3. Still in **Bot**, enable **Message Content Intent** (needed for mention prefix commands).
-   **Server Members Intent** is optional: it is only needed for the `welcome` module's
-   join messages, and the bot starts without it. If you enable it, also set
-   `DISCORD_MEMBERS_INTENT=true`.
+   **Server Members Intent** is optional: enable it if you want the `welcome` module's
+   join messages. The bot reads the application flags and requests only the intents you
+   have enabled, so no extra configuration is needed.
 4. In **OAuth2 > URL Generator**, select the `bot` and `applications.commands` scopes and
    grant at least: View Channels, Send Messages, Embed Links, Read Message History,
    Manage Messages, Kick Members, Ban Members, Moderate Members and Manage Server.
@@ -106,7 +106,6 @@ All settings are read from environment variables, or from `.env` in the working 
 | `DISABLED_MODULES` | empty | Denylist; always wins over the allowlist |
 | `BOT_ACTIVITY` | empty | Custom status text |
 | `SYNC_COMMANDS` | `true` | Synchronise slash commands on startup |
-| `DISCORD_MEMBERS_INTENT` | `false` | Request the privileged Server Members intent (needed for welcome join messages) |
 
 `ENABLED_MODULES` and `DISABLED_MODULES` accept names separated by commas or semicolons.
 

@@ -67,12 +67,3 @@ def test_empty_optional_values_become_none() -> None:
 def test_token_is_hidden_in_repr() -> None:
     settings = make_settings(DISCORD_TOKEN="super-secret")
     assert "super-secret" not in repr(settings)
-
-
-def test_members_intent_is_off_by_default() -> None:
-    assert make_settings(DISCORD_TOKEN="abc").members_intent is False
-
-
-def test_members_intent_can_be_enabled() -> None:
-    settings = make_settings(DISCORD_TOKEN="abc", DISCORD_MEMBERS_INTENT="true")
-    assert settings.members_intent is True

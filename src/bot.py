@@ -19,10 +19,16 @@ logger = logging.getLogger(__name__)
 class DiscordBot(commands.Bot):
     """A discord.py bot whose features live in independently loadable modules."""
 
-    def __init__(self, settings: Settings, *, database: Database | None = None) -> None:
-        intents = discord.Intents.default()
-        intents.message_content = True
-        intents.members = settings.members_intent
+    def __init__(
+        self,
+        settings: Settings,
+        *,
+        intents: discord.Intents | None = None,
+        database: Database | None = None,
+    ) -> None:
+        if intents is None:
+            intents = discord.Intents.default()
+            intents.message_content = True
 
         super().__init__(
             command_prefix=commands.when_mentioned,

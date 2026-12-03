@@ -34,8 +34,8 @@ class WelcomeCog(ModuleCog):
         self.repo = WelcomeRepository(bot.db)
         if not bot.intents.members:
             logger.warning(
-                "Server Members intent is disabled: join welcome messages will not be sent. "
-                "Enable it in the Discord developer portal and set DISCORD_MEMBERS_INTENT=true."
+                "Server Members intent is disabled in the Discord developer portal: "
+                "join welcome messages will not be sent."
             )
 
     welcome = app_commands.Group(
