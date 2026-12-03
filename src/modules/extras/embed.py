@@ -39,6 +39,11 @@ class EmbedModal(discord.ui.Modal, title="Create an embed"):
                     "Color must be a hex value such as `5865F2`.", ephemeral=True
                 )
                 return
+            if not 0 <= color <= 0xFFFFFF:
+                await interaction.response.send_message(
+                    "Color must be between `000000` and `FFFFFF`.", ephemeral=True
+                )
+                return
         result = discord.Embed(
             title=self.title_input.value,
             description=self.description_input.value,
