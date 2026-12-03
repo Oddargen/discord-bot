@@ -26,11 +26,12 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
-| `config` | `/config` | Guided panel for logs, tickets, GitHub and stats settings |
-| `logs` | — | Private activity log: messages, members, roles, channels and voice |
-| `stats` | `/stats` | Server statistics and a live member counter channel |
+| `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
+| `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
+| `stats` | `/stats server` `/stats user` `/stats channel` | Server, member and channel information plus a live member counter |
 | `tickets` | `/ticket` | Ticket panel, private channels, claims and transcripts |
-| `github` | — | GitHub feed for issues, pull requests, commits and releases |
+| `github` | `/github channel` `/github add` `/github remove` `/github list` | GitHub feed for issues, pull requests, commits and releases |
+| `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
 
 ## Project layout
 
@@ -56,6 +57,7 @@ know anything about features, so adding one never means editing the core.
 │       ├── welcome/
 │       ├── monitor/
 │       ├── config/
+│       ├── extras/
 │       ├── logs/
 │       ├── stats/
 │       ├── tickets/

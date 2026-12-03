@@ -6,9 +6,11 @@ import logging
 from typing import TYPE_CHECKING
 
 import discord
+from discord import app_commands
 from discord.ext import commands
 
 from cog import ModuleCog
+from errors import UserError
 from guild_settings import GuildSettings
 from ui import embeds
 from utils.text import truncate
@@ -28,6 +30,51 @@ class LogsCog(ModuleCog):
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
+
+    logs = app_commands.Group(
+        name="logs",
+        description="Configure the activity log.",
+        guild_only=True,
+    )
+
+    @logs.command(name="channel", description="Set the activity log channel.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def set_channel(
+        self, interaction: discord.Interaction, channel: discord.TextChannel
+    ) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        await self.settings.set(interaction.guild_id, "log_channel_id", channel.id)
+        await interaction.response.send_message(
+            embed=embeds.success(
+                "Log channel set", f"Activity will be logged in {channel.mention}."
+            ),
+            ephemeral=True,
+        )
+
+    @logs.command(name="disable", description="Disable the activity log.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def disable(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        await self.settings.set(interaction.guild_id, "log_channel_id", None)
+        await interaction.response.send_message(
+            embed=embeds.success("Activity log disabled"), ephemeral=True
+        )
+
+    @logs.command(name="status", description="Show the activity log status.")
+    async def status(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None or interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        channel = await self._channel(interaction.guild)
+        text = (
+            "No activity log channel is configured."
+            if channel is None
+            else f"Activity is logged in {channel.mention}."
+        )
+        await interaction.response.send_message(
+            embed=embeds.info("Activity log", text), ephemeral=True
+        )
 
     async def _channel(self, guild: discord.Guild) -> discord.TextChannel | None:
         channel_id = await self.settings.get_int(guild.id, "log_channel_id")

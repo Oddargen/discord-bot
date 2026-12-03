@@ -12,6 +12,7 @@ from discord.ext import commands, tasks
 from cog import ModuleCog
 from guild_settings import GuildSettings
 from ui import embeds
+from utils.text import truncate
 
 if TYPE_CHECKING:
     from bot import DiscordBot
@@ -58,9 +59,14 @@ class StatsCog(ModuleCog):
     async def before_counter(self) -> None:
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="stats", description="Show server statistics.")
-    @app_commands.guild_only()
-    async def stats(self, interaction: discord.Interaction) -> None:
+    stats = app_commands.Group(
+        name="stats",
+        description="Server statistics and information.",
+        guild_only=True,
+    )
+
+    @stats.command(name="server", description="Show server statistics.")
+    async def server(self, interaction: discord.Interaction) -> None:
         guild = interaction.guild
         if guild is None:
             return
@@ -95,4 +101,61 @@ class StatsCog(ModuleCog):
             if counter_channel is not None:
                 result.add_field(name="Counter", value=counter_channel.mention, inline=True)
         result.set_footer(text=f"ID: {guild.id}")
+        await interaction.response.send_message(embed=result)
+
+    @stats.command(name="user", description="Show information about a member.")
+    @app_commands.describe(member="Member to inspect (defaults to you)")
+    async def user(
+        self, interaction: discord.Interaction, member: discord.Member | None = None
+    ) -> None:
+        target = member or interaction.user
+        result = embeds.info(f"User — {target}", target.mention)
+        result.set_thumbnail(url=target.display_avatar.url)
+        result.add_field(name="ID", value=f"`{target.id}`", inline=True)
+        result.add_field(name="Bot", value="yes" if target.bot else "no", inline=True)
+        result.add_field(
+            name="Created",
+            value=discord.utils.format_dt(target.created_at, "R"),
+            inline=True,
+        )
+        if isinstance(target, discord.Member):
+            result.add_field(
+                name="Joined",
+                value=discord.utils.format_dt(target.joined_at, "R")
+                if target.joined_at
+                else "unknown",
+                inline=True,
+            )
+            result.add_field(name="Top role", value=target.top_role.mention, inline=True)
+            result.add_field(name="Roles", value=str(len(target.roles) - 1), inline=True)
+        await interaction.response.send_message(embed=result)
+
+    @stats.command(name="channel", description="Show information about a channel.")
+    @app_commands.describe(channel="Channel to inspect (defaults to the current one)")
+    async def channel(
+        self,
+        interaction: discord.Interaction,
+        channel: discord.abc.GuildChannel | None = None,
+    ) -> None:
+        target = channel or interaction.channel
+        if target is None:
+            return
+        result = embeds.info(f"Channel — {target.name}", target.mention)
+        result.add_field(name="ID", value=f"`{target.id}`", inline=True)
+        result.add_field(name="Type", value=str(target.type), inline=True)
+        result.add_field(
+            name="Category",
+            value=target.category.mention if target.category else "none",
+            inline=True,
+        )
+        result.add_field(
+            name="Created",
+            value=discord.utils.format_dt(target.created_at, "R"),
+            inline=True,
+        )
+        if isinstance(target, discord.TextChannel):
+            result.add_field(name="Slowmode", value=f"{target.slowmode_delay}s", inline=True)
+            result.add_field(name="NSFW", value="yes" if target.nsfw else "no", inline=True)
+            if target.topic:
+                result.add_field(name="Topic", value=truncate(target.topic, 1024), inline=False)
         await interaction.response.send_message(embed=result)

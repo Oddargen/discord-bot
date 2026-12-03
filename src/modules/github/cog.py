@@ -3,21 +3,27 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING
 
 import aiohttp
 import discord
+from discord import app_commands
 from discord.ext import commands, tasks
 
 from cog import ModuleCog
+from errors import UserError
 from guild_settings import GuildSettings
 from modules.github.formatter import format_event
 from modules.github.repository import GitHubSeenRepository
+from ui import embeds
 
 if TYPE_CHECKING:
     from bot import DiscordBot
 
 logger = logging.getLogger(__name__)
+
+REPO_PATTERN = re.compile(r"^[\w.-]+/[\w.-]+$")
 
 
 class GitHubCog(ModuleCog):
@@ -31,6 +37,73 @@ class GitHubCog(ModuleCog):
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
+
+    github = app_commands.Group(
+        name="github",
+        description="Configure the GitHub feed.",
+        guild_only=True,
+    )
+
+    @github.command(name="channel", description="Set the GitHub notification channel.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def set_channel(
+        self, interaction: discord.Interaction, channel: discord.TextChannel
+    ) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        await self.settings.set(interaction.guild_id, "github_channel_id", channel.id)
+        await interaction.response.send_message(
+            embed=embeds.success(
+                "GitHub channel set", f"Events will be posted in {channel.mention}."
+            ),
+            ephemeral=True,
+        )
+
+    @github.command(name="add", description="Track a repository.")
+    @app_commands.describe(repo="Repository in owner/repo format")
+    @app_commands.default_permissions(manage_guild=True)
+    async def add(self, interaction: discord.Interaction, repo: str) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        normalized = repo.strip()
+        if not REPO_PATTERN.fullmatch(normalized):
+            raise UserError("Use the `owner/repo` format.")
+        repos = await self.settings.get_list(interaction.guild_id, "github_repos")
+        if normalized in repos:
+            raise UserError(f"`{normalized}` is already tracked.")
+        repos.append(normalized)
+        await self.settings.set(interaction.guild_id, "github_repos", ",".join(repos))
+        await interaction.response.send_message(
+            embed=embeds.success("Repository added", f"Now tracking `{normalized}`."),
+            ephemeral=True,
+        )
+
+    @github.command(name="remove", description="Stop tracking a repository.")
+    @app_commands.describe(repo="Repository in owner/repo format")
+    @app_commands.default_permissions(manage_guild=True)
+    async def remove(self, interaction: discord.Interaction, repo: str) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        normalized = repo.strip()
+        repos = await self.settings.get_list(interaction.guild_id, "github_repos")
+        if normalized not in repos:
+            raise UserError(f"`{normalized}` is not tracked.")
+        repos.remove(normalized)
+        await self.settings.set(interaction.guild_id, "github_repos", ",".join(repos))
+        await interaction.response.send_message(
+            embed=embeds.success("Repository removed", f"Stopped tracking `{normalized}`."),
+            ephemeral=True,
+        )
+
+    @github.command(name="list", description="List the tracked repositories.")
+    async def list_repos(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        repos = await self.settings.get_list(interaction.guild_id, "github_repos")
+        text = "\n".join(f"• `{repo}`" for repo in repos) or "No repository is tracked."
+        await interaction.response.send_message(
+            embed=embeds.info("Tracked repositories", text), ephemeral=True
+        )
 
     def _ensure_session(self) -> aiohttp.ClientSession:
         if self.session is None:

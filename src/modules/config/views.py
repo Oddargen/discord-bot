@@ -51,11 +51,11 @@ def _role_label(guild: discord.Guild, value: str | None) -> str:
 class ConfigView(discord.ui.View):
     """One panel, one section at a time, saved on every interaction."""
 
-    def __init__(self, cog: ConfigCog, guild: discord.Guild) -> None:
+    def __init__(self, cog: ConfigCog, guild: discord.Guild, section: str = "logs") -> None:
         super().__init__(timeout=300)
         self.cog = cog
         self.guild = guild
-        self.section = "logs"
+        self.section = section
         self.last_data: dict[str, str] = {}
         self._build()
 
