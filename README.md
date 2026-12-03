@@ -26,6 +26,11 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
+| `config` | `/config` | Guided panel for logs, tickets, GitHub and stats settings |
+| `logs` | — | Private activity log: messages, members, roles, channels and voice |
+| `stats` | `/stats` | Server statistics and a live member counter channel |
+| `tickets` | `/ticket` | Ticket panel, private channels, claims and transcripts |
+| `github` | — | GitHub feed for issues, pull requests, commits and releases |
 
 ## Project layout
 
@@ -50,6 +55,11 @@ know anything about features, so adding one never means editing the core.
 │       ├── tags/
 │       ├── welcome/
 │       ├── monitor/
+│       ├── config/
+│       ├── logs/
+│       ├── stats/
+│       ├── tickets/
+│       ├── github/
 │       └── admin/
 ├── tests/
 ├── scripts/new_module.py    # Thin wrapper around scaffold
@@ -154,6 +164,45 @@ Set `MONITOR_TOKEN` to require `?token=<value>` on every URL except
 | `MONITOR_CPU_LIMIT` | `25` | CPU limit drawn on the chart |
 
 Never commit `SILLYDEV_API_KEY`; keep it in `.env` or the panel's environment.
+
+
+## Server settings
+
+`/config` opens an ephemeral panel (Manage Server required). Pick a section,
+then the channel or role; every change is saved immediately in the shared
+`guild_settings` table and read by the other modules.
+
+| Section | Keys | Used by |
+| --- | --- | --- |
+| Logs | `log_channel_id` | `logs` |
+| Tickets | `ticket_category_id`, `ticket_support_role_id`, `ticket_log_channel_id` | `tickets` |
+| GitHub | `github_channel_id`, `github_repos` | `github` |
+| Stats | `stats_channel_id` | `stats` counter |
+
+The `logs` module needs the **Server Members Intent** for join and leave
+events; enable it in the Discord developer portal if you want them. Message,
+channel, role and voice events work without it.
+
+## Tickets
+
+1. Run `/ticket panel` in the support channel (Manage Server required).
+2. In `/config` → Tickets, set the category, the support role and the
+   transcript channel.
+3. Members click **Ouvrir un ticket** and get a private channel; a member can
+   only have one open ticket at a time.
+4. Staff use **Prendre en charge** or `/ticket claim`, and `/ticket add` /
+   `/ticket remove` to invite or remove someone.
+5. **Fermer** (or `/ticket close`) writes `ticket-0001.txt` to the transcript
+   channel and deletes the ticket channel after 5 seconds.
+
+## GitHub feed
+
+In `/config` → GitHub, pick a notification channel and list repositories as
+`owner/repo`, separated by commas. The bot polls the GitHub events API every
+five minutes and posts issues, pull requests, commits and releases. The first
+poll records the existing events silently, so the channel is not flooded.
+Set `GITHUB_TOKEN` in `.env` to raise the API rate limit; public repositories
+work without it.
 
 ## How modules work
 

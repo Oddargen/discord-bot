@@ -7,7 +7,19 @@ import pytest
 from errors import ModuleDefinitionError
 from registry import ModuleInfo, ModuleMetadata, discover_modules, select_modules
 
-EXPECTED_MODULES = {"admin", "meta", "moderation", "tags", "welcome", "monitor"}
+EXPECTED_MODULES = {
+    "admin",
+    "config",
+    "github",
+    "logs",
+    "meta",
+    "moderation",
+    "monitor",
+    "stats",
+    "tags",
+    "tickets",
+    "welcome",
+}
 
 
 def test_discovers_shipped_modules() -> None:

@@ -14,6 +14,7 @@ EXPECTED_TOP_LEVEL = {
     "about",
     "ban",
     "clearwarnings",
+    "config",
     "help",
     "kick",
     "modlog",
@@ -21,8 +22,10 @@ EXPECTED_TOP_LEVEL = {
     "monitor",
     "ping",
     "purge",
+    "stats",
     "sync",
     "tag",
+    "ticket",
     "timeout",
     "unban",
     "untimeout",
@@ -48,7 +51,19 @@ def command_names(bot: DiscordBot) -> set[str]:
 
 
 async def test_all_modules_load(bot: DiscordBot) -> None:
-    assert set(bot.loaded_modules) == {"admin", "meta", "moderation", "tags", "welcome", "monitor"}
+    assert set(bot.loaded_modules) == {
+        "admin",
+        "config",
+        "github",
+        "logs",
+        "meta",
+        "moderation",
+        "monitor",
+        "stats",
+        "tags",
+        "tickets",
+        "welcome",
+    }
     assert command_names(bot) == EXPECTED_TOP_LEVEL
 
 
@@ -60,7 +75,13 @@ async def test_intents_do_not_require_members_by_default(bot: DiscordBot) -> Non
 async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
     rows = await bot.db.fetchall("SELECT name FROM sqlite_master WHERE type = 'table'")
     tables = {row["name"] for row in rows}
-    assert {"moderation_warnings", "moderation_config", "tags", "welcome_config"} <= tables
+    assert {
+        "guild_settings",
+        "moderation_warnings",
+        "moderation_config",
+        "tags",
+        "welcome_config",
+    } <= tables
 
 
 async def test_module_can_be_unloaded_and_reloaded(bot: DiscordBot) -> None:

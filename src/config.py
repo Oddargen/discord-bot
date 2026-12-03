@@ -65,6 +65,7 @@ class Settings(BaseSettings):
     monitor_token: SecretStr | None = Field(default=None, validation_alias="MONITOR_TOKEN")
     monitor_public_url: str | None = Field(default=None, validation_alias="MONITOR_PUBLIC_URL")
     monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
+    github_token: SecretStr | None = Field(default=None, validation_alias="GITHUB_TOKEN")
 
     @field_validator("guild_ids", "owner_ids", mode="before")
     @classmethod
@@ -94,6 +95,7 @@ class Settings(BaseSettings):
         "sillydev_server",
         "monitor_token",
         "monitor_public_url",
+        "github_token",
         mode="before",
     )
     @classmethod
@@ -127,3 +129,7 @@ class Settings(BaseSettings):
     @property
     def monitor_token_value(self) -> str | None:
         return self.monitor_token.get_secret_value() if self.monitor_token else None
+
+    @property
+    def github_token_value(self) -> str | None:
+        return self.github_token.get_secret_value() if self.github_token else None
