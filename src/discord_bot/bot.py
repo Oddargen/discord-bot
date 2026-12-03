@@ -30,6 +30,10 @@ class DiscordBot(commands.Bot):
             allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=True),
             owner_ids=set(settings.owner_ids) or None,
             case_insensitive=True,
+            # Keep the process small enough for 256 MB free hosts; member data is fetched on demand.
+            member_cache_flags=discord.MemberCacheFlags.none(),
+            chunk_guilds_at_startup=False,
+            max_messages=100,
         )
         self.settings = settings
         self.db = database or Database(settings.database_path)
