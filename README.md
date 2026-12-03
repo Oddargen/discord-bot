@@ -1,7 +1,7 @@
 # Discord Bot
 
 <p align="center">
-  <a href="https://sillydev.co.uk/?ref=badge"><img src="https://sillydev.co.uk/badge/jheL4pGlSduifTrfYR55rFBwQuYd2rmlh1HvxeJF.svg" alt="bot status"></a>
+  <a href="https://sillydev.co.uk/?ref=badge"><img src="https://sillydev.co.uk/badge/NuAqAqjABkKhWXq97MSTgrqexRB0gVV7VR1cbXKh.svg" alt="bot status"></a>
   <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
