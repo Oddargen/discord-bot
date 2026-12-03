@@ -18,6 +18,7 @@ EXPECTED_TOP_LEVEL = {
     "kick",
     "modlog",
     "module",
+    "monitor",
     "ping",
     "purge",
     "sync",
@@ -47,7 +48,7 @@ def command_names(bot: DiscordBot) -> set[str]:
 
 
 async def test_all_modules_load(bot: DiscordBot) -> None:
-    assert set(bot.loaded_modules) == {"admin", "meta", "moderation", "tags", "welcome"}
+    assert set(bot.loaded_modules) == {"admin", "meta", "moderation", "tags", "welcome", "monitor"}
     assert command_names(bot) == EXPECTED_TOP_LEVEL
 
 

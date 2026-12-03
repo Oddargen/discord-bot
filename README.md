@@ -25,6 +25,7 @@ know anything about features, so adding one never means editing the core.
 | `tags` | `/tag create` `/tag get` `/tag list` `/tag info` `/tag delete` | Reusable snippets stored per server |
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
+| `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
 
 ## Project layout
 
@@ -48,6 +49,7 @@ know anything about features, so adding one never means editing the core.
 │       ├── moderation/
 │       ├── tags/
 │       ├── welcome/
+│       ├── monitor/
 │       └── admin/
 ├── tests/
 ├── scripts/new_module.py    # Thin wrapper around scaffold
@@ -108,6 +110,50 @@ All settings are read from environment variables, or from `.env` in the working 
 | `SYNC_COMMANDS` | `true` | Synchronise slash commands on startup |
 
 `ENABLED_MODULES` and `DISABLED_MODULES` accept names separated by commas or semicolons.
+
+
+## Monitoring
+
+The `monitor` module serves a small live dashboard for the host's resources:
+CPU, memory, disk, network and uptime, with charts updated through SSE.
+
+- Open `http://<server-ip>:<port>/` where `<port>` is `MONITOR_PORT`, else the
+  panel's `SERVER_PORT`, else `6624` (the server allocation).
+- `/monitor` posts the link and the current values in Discord.
+
+### Data sources
+
+1. **SillyDev console websocket (preferred).** Set `SILLYDEV_API_KEY` (a panel
+   API key with access to this server) and `SILLYDEV_SERVER` (the 8-character
+   server id). The bot calls `GET /servers/{id}/websocket`, authenticates with
+   the short-lived token, polls `send stats` and refreshes the token when the
+   node announces it is expiring.
+2. **Local fallback.** Without a key, or if the panel rejects it, the module
+   reads the container's cgroup and `/proc` files. The dashboard shows the
+   source and any panel error in a banner.
+
+### Protecting the page
+
+Set `MONITOR_TOKEN` to require `?token=<value>` on every URL except
+`/healthz`. The dashboard's own links keep the token automatically.
+
+### Settings
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `SILLYDEV_API_KEY` | empty | Panel API key; enables the websocket source |
+| `SILLYDEV_SERVER` | empty | Server id for the websocket source |
+| `SILLYDEV_PANEL_URL` | `https://sillydev.co.uk/panel/api/client` | Panel API base |
+| `MONITOR_ENABLED` | `true` | Start the dashboard |
+| `MONITOR_HOST` | `0.0.0.0` | Bind address |
+| `MONITOR_PORT` | `SERVER_PORT` or `6624` | Dashboard port |
+| `MONITOR_INTERVAL` | `5` | Seconds between stats polls |
+| `MONITOR_HISTORY` | `720` | Samples kept in memory |
+| `MONITOR_TOKEN` | empty | Optional URL token |
+| `MONITOR_PUBLIC_URL` | empty | Link shown by `/monitor` |
+| `MONITOR_CPU_LIMIT` | `25` | CPU limit drawn on the chart |
+
+Never commit `SILLYDEV_API_KEY`; keep it in `.env` or the panel's environment.
 
 ## How modules work
 

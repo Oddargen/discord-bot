@@ -51,6 +51,21 @@ class Settings(BaseSettings):
     bot_activity: str | None = Field(default=None, validation_alias="BOT_ACTIVITY")
     sync_commands: bool = Field(default=True, validation_alias="SYNC_COMMANDS")
 
+    sillydev_api_key: SecretStr | None = Field(default=None, validation_alias="SILLYDEV_API_KEY")
+    sillydev_server: str | None = Field(default=None, validation_alias="SILLYDEV_SERVER")
+    sillydev_panel_url: str = Field(
+        default="https://sillydev.co.uk/panel/api/client",
+        validation_alias="SILLYDEV_PANEL_URL",
+    )
+    monitor_enabled: bool = Field(default=True, validation_alias="MONITOR_ENABLED")
+    monitor_host: str = Field(default="0.0.0.0", validation_alias="MONITOR_HOST")
+    monitor_port: int = Field(default=0, validation_alias="MONITOR_PORT")
+    monitor_interval: float = Field(default=5.0, validation_alias="MONITOR_INTERVAL")
+    monitor_history: int = Field(default=720, validation_alias="MONITOR_HISTORY")
+    monitor_token: SecretStr | None = Field(default=None, validation_alias="MONITOR_TOKEN")
+    monitor_public_url: str | None = Field(default=None, validation_alias="MONITOR_PUBLIC_URL")
+    monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
+
     @field_validator("guild_ids", "owner_ids", mode="before")
     @classmethod
     def _parse_ids(cls, value: Any) -> list[int]:
@@ -72,13 +87,43 @@ class Settings(BaseSettings):
             raise ValueError(f"LOG_LEVEL must be one of {', '.join(LOG_LEVELS)}")
         return level
 
-    @field_validator("log_file", "bot_activity", mode="before")
+    @field_validator(
+        "log_file",
+        "bot_activity",
+        "sillydev_api_key",
+        "sillydev_server",
+        "monitor_token",
+        "monitor_public_url",
+        mode="before",
+    )
     @classmethod
     def _empty_string_to_none(cls, value: Any) -> Any:
         if isinstance(value, str) and not value.strip():
             return None
         return value
 
+    @field_validator("monitor_interval")
+    @classmethod
+    def _positive_interval(cls, value: float) -> float:
+        if value < 1:
+            raise ValueError("MONITOR_INTERVAL must be at least 1 second")
+        return value
+
+    @field_validator("monitor_history")
+    @classmethod
+    def _positive_history(cls, value: int) -> int:
+        if value < 10:
+            raise ValueError("MONITOR_HISTORY must be at least 10 samples")
+        return value
+
     @property
     def token_value(self) -> str:
         return self.token.get_secret_value()
+
+    @property
+    def sillydev_key_value(self) -> str | None:
+        return self.sillydev_api_key.get_secret_value() if self.sillydev_api_key else None
+
+    @property
+    def monitor_token_value(self) -> str | None:
+        return self.monitor_token.get_secret_value() if self.monitor_token else None

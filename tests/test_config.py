@@ -19,6 +19,17 @@ def test_defaults() -> None:
     assert settings.log_level == "INFO"
     assert settings.sync_commands is True
     assert settings.database_path.name == "bot.db"
+    assert settings.monitor_enabled is True
+    assert settings.monitor_host == "0.0.0.0"
+    assert settings.monitor_interval == 5.0
+    assert settings.sillydev_key_value is None
+    assert settings.monitor_token_value is None
+
+
+def test_empty_optional_secrets_become_none() -> None:
+    settings = make_settings(DISCORD_TOKEN="abc", SILLYDEV_API_KEY="", MONITOR_TOKEN="")
+    assert settings.sillydev_key_value is None
+    assert settings.monitor_token_value is None
 
 
 def test_csv_ids_and_modules() -> None:

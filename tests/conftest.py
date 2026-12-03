@@ -15,6 +15,7 @@ def settings() -> Settings:
     return Settings(
         DISCORD_TOKEN="test-token",
         SYNC_COMMANDS=False,
+        MONITOR_ENABLED="false",
         DATABASE_PATH=":memory:",
     )
 

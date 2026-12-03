@@ -1,0 +1,350 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Oddargen · monitor</title>
+<style>
+  :root {
+    --bg: #070912;
+    --panel: #11142a;
+    --panel-2: #0d1022;
+    --line: #232848;
+    --text: #e8ecff;
+    --muted: #8b93b8;
+    --accent: #7c8cff;
+    --cyan: #22d3ee;
+    --violet: #a78bfa;
+    --green: #34d399;
+    --red: #f87171;
+    --amber: #fbbf24;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background:
+      radial-gradient(900px 500px at 15% -10%, rgba(124, 140, 255, .18), transparent 60%),
+      radial-gradient(700px 400px at 100% 0%, rgba(34, 211, 238, .10), transparent 55%),
+      var(--bg);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 28px 20px 40px; }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; }
+  .brand { display: flex; align-items: center; gap: 12px; }
+  .logo {
+    width: 42px; height: 42px; border-radius: 12px;
+    display: grid; place-items: center;
+    background: linear-gradient(145deg, #7c8cff, #4f46e5);
+    box-shadow: 0 8px 24px rgba(79, 70, 229, .35);
+    font-weight: 800; font-size: 20px; color: #fff;
+  }
+  h1 { margin: 0; font-size: 19px; letter-spacing: .2px; }
+  header p { margin: 2px 0 0; color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
+  .head-right { display: flex; align-items: center; gap: 8px; }
+  .pill {
+    padding: 6px 10px; border-radius: 999px; font-size: 12px;
+    background: rgba(255, 255, 255, .05); border: 1px solid var(--line); color: var(--muted);
+  }
+  .pill.state[data-state="running"] { color: var(--green); border-color: rgba(52, 211, 153, .35); background: rgba(52, 211, 153, .08); }
+  .pill.state[data-state="offline"] { color: var(--red); border-color: rgba(248, 113, 113, .35); background: rgba(248, 113, 113, .08); }
+  .pill.state[data-state="starting"], .pill.state[data-state="stopping"] { color: var(--amber); border-color: rgba(251, 191, 36, .35); background: rgba(251, 191, 36, .08); }
+  .error {
+    margin-bottom: 16px; padding: 10px 14px; border-radius: 12px;
+    background: rgba(248, 113, 113, .08); border: 1px solid rgba(248, 113, 113, .35);
+    color: #fecaca; font-size: 13px;
+  }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(168px, 1fr)); gap: 12px; margin-bottom: 18px; }
+  .card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px;
+  }
+  .card span { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .1em; margin-bottom: 8px; }
+  .card strong { display: block; font-size: 22px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 600; }
+  .card small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .chart-card {
+    background: linear-gradient(180deg, var(--panel), var(--panel-2));
+    border: 1px solid var(--line); border-radius: 14px;
+    padding: 14px 16px 8px; margin-bottom: 14px;
+  }
+  .chart-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 6px; }
+  .chart-head h2 { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #c7cdf0; }
+  .chart-head span { color: var(--muted); font-size: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  canvas { display: block; width: 100%; height: 176px; }
+  footer { display: flex; justify-content: space-between; gap: 12px; color: var(--muted); font-size: 12px; margin-top: 18px; }
+  @media (max-width: 560px) {
+    .wrap { padding: 18px 12px 28px; }
+    .card strong { font-size: 19px; }
+    canvas { height: 150px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">O</div>
+      <div>
+        <h1>Oddargen</h1>
+        <p>monitor · SillyDev</p>
+      </div>
+    </div>
+    <div class="head-right">
+      <span id="conn" class="pill">connexion…</span>
+      <span id="state" class="pill state" data-state="unknown">unknown</span>
+    </div>
+  </header>
+
+  <div id="error" class="error" hidden></div>
+
+  <section class="cards">
+    <div class="card"><span>CPU</span><strong id="cpu">–</strong><small id="cpuSub">–</small></div>
+    <div class="card"><span>RAM</span><strong id="ram">–</strong><small id="ramSub">–</small></div>
+    <div class="card"><span>Disque</span><strong id="disk">–</strong><small id="diskSub">–</small></div>
+    <div class="card"><span>Réseau</span><strong id="net">–</strong><small id="netSub">–</small></div>
+    <div class="card"><span>Uptime</span><strong id="uptime">–</strong><small id="uptimeSub">–</small></div>
+  </section>
+
+  <section class="chart-card">
+    <div class="chart-head"><h2>CPU</h2><span id="cpuRange"></span></div>
+    <canvas id="cpuChart"></canvas>
+  </section>
+
+  <section class="chart-card">
+    <div class="chart-head"><h2>Mémoire</h2><span id="memRange"></span></div>
+    <canvas id="memChart"></canvas>
+  </section>
+
+  <section class="chart-card">
+    <div class="chart-head"><h2>Réseau</h2><span id="netRange"></span></div>
+    <canvas id="netChart"></canvas>
+  </section>
+
+  <footer>
+    <span id="source">source : –</span>
+    <span id="updated">–</span>
+  </footer>
+</div>
+
+<script>
+(() => {
+  "use strict";
+  const MAX = 720;
+  const WINDOW = 240;
+  const params = new URLSearchParams(location.search);
+  const token = params.get("token") || "";
+  const suffix = token ? "?token=" + encodeURIComponent(token) : "";
+
+  const state = { samples: [], state: "unknown", source: "", error: null, cpu_limit: 25 };
+  const $ = (id) => document.getElementById(id);
+
+  const fmtBytes = (n) => {
+    if (!n) return "0 B";
+    const units = ["B", "KB", "MB", "GB", "TB"];
+    let value = n, i = 0;
+    while (value >= 1024 && i < units.length - 1) { value /= 1024; i += 1; }
+    const digits = value >= 10 || i === 0 ? 0 : 1;
+    return value.toFixed(digits) + " " + units[i];
+  };
+  const fmtRate = (n) => fmtBytes(n) + "/s";
+  const fmtUptime = (ms) => {
+    const total = Math.floor((ms || 0) / 1000);
+    const days = Math.floor(total / 86400);
+    const hours = Math.floor((total % 86400) / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    if (days) return days + "j " + hours + "h";
+    if (hours) return hours + "h " + minutes + "m";
+    return minutes + "m";
+  };
+  const timeLabel = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+
+  function drawChart(canvas, series, options) {
+    const rect = canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const dpr = window.devicePixelRatio || 1;
+    const width = Math.round(rect.width);
+    const height = Math.round(rect.height);
+    if (canvas.width !== Math.round(width * dpr) || canvas.height !== Math.round(height * dpr)) {
+      canvas.width = Math.round(width * dpr);
+      canvas.height = Math.round(height * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, width, height);
+
+    const pad = { l: 64, r: 12, t: 12, b: 22 };
+    const plotW = Math.max(1, width - pad.l - pad.r);
+    const plotH = Math.max(1, height - pad.t - pad.b);
+    const count = Math.min(options.window || WINDOW, state.samples.length);
+    const offset = state.samples.length - count;
+    const slice = state.samples.slice(offset);
+    const values = series.map((s) => s.values.slice(offset));
+
+    let max = options.minMax || 0;
+    for (const list of values) for (const value of list) max = Math.max(max, value || 0);
+    max = Math.max(max * 1.15, options.minMax || 0, 1);
+
+    ctx.font = "11px ui-monospace, SFMono-Regular, Menlo, monospace";
+    ctx.textBaseline = "middle";
+    for (let i = 0; i <= 4; i += 1) {
+      const y = pad.t + (plotH * i) / 4;
+      ctx.strokeStyle = "rgba(255,255,255,0.07)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(pad.l, y);
+      ctx.lineTo(width - pad.r, y);
+      ctx.stroke();
+      ctx.fillStyle = "rgba(255,255,255,0.42)";
+      ctx.textAlign = "right";
+      const value = max * (1 - i / 4);
+      ctx.fillText(options.format ? options.format(value) : value.toFixed(0), pad.l - 8, y);
+    }
+
+    if (options.limit) {
+      const y = pad.t + plotH - (options.limit / max) * plotH;
+      if (y >= pad.t && y <= pad.t + plotH) {
+        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = "rgba(255,255,255,0.22)";
+        ctx.beginPath();
+        ctx.moveTo(pad.l, y);
+        ctx.lineTo(width - pad.r, y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+    }
+
+    if (count > 1) {
+      ctx.fillStyle = "rgba(255,255,255,0.38)";
+      ctx.textAlign = "left";
+      ctx.fillText(timeLabel(slice[0].ts), pad.l, height - 8);
+      ctx.textAlign = "right";
+      ctx.fillText(timeLabel(slice[count - 1].ts), width - pad.r, height - 8);
+    }
+
+    const stepX = plotW / Math.max(1, (options.window || WINDOW) - 1);
+    const startIndex = (options.window || WINDOW) - count;
+    series.forEach((definition, index) => {
+      const list = values[index];
+      if (!list.length) return;
+      const points = list.map((value, i) => [
+        pad.l + (startIndex + i) * stepX,
+        pad.t + plotH - (Math.max(0, value) / max) * plotH,
+      ]);
+
+      if (definition.fill) {
+        const gradient = ctx.createLinearGradient(0, pad.t, 0, pad.t + plotH);
+        gradient.addColorStop(0, definition.fill);
+        gradient.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.beginPath();
+        ctx.moveTo(points[0][0], pad.t + plotH);
+        for (const [x, y] of points) ctx.lineTo(x, y);
+        ctx.lineTo(points[points.length - 1][0], pad.t + plotH);
+        ctx.closePath();
+        ctx.fillStyle = gradient;
+        ctx.fill();
+      }
+
+      ctx.beginPath();
+      points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+      ctx.strokeStyle = definition.color;
+      ctx.lineWidth = 2;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.stroke();
+    });
+  }
+
+  function render() {
+    const last = state.samples[state.samples.length - 1];
+    const stateEl = $("state");
+    stateEl.textContent = state.state || "unknown";
+    stateEl.dataset.state = state.state || "unknown";
+    $("source").textContent = "source : " + (state.source || "–");
+    const errorEl = $("error");
+    if (state.error) { errorEl.textContent = state.error; errorEl.hidden = false; }
+    else { errorEl.hidden = true; }
+
+    if (!last) {
+      $("updated").textContent = "en attente de mesures…";
+      return;
+    }
+
+    const limit = state.cpu_limit || 25;
+    $("cpu").textContent = last.cpu.toFixed(1) + " %";
+    $("cpuSub").textContent = "limite " + limit + " %";
+    $("ram").textContent = fmtBytes(last.memory);
+    const memPct = last.memory_limit ? Math.round((last.memory / last.memory_limit) * 100) : 0;
+    $("ramSub").textContent = last.memory_limit
+      ? "sur " + fmtBytes(last.memory_limit) + " · " + memPct + " %"
+      : "limite inconnue";
+    $("disk").textContent = fmtBytes(last.disk);
+    $("diskSub").textContent = "fichiers du serveur";
+    $("net").textContent = "↓ " + fmtRate(last.rx_rate);
+    $("netSub").textContent = "↑ " + fmtRate(last.tx_rate);
+    $("uptime").textContent = fmtUptime(last.uptime);
+    $("uptimeSub").textContent = "depuis le démarrage";
+    $("updated").textContent = state.samples.length + " mesures · " + timeLabel(last.ts);
+
+    $("cpuRange").textContent = "max " + limit + " %";
+    $("memRange").textContent = last.memory_limit ? fmtBytes(last.memory_limit) : "";
+    $("netRange").textContent = "RX / TX";
+
+    drawChart($("cpuChart"), [
+      { values: state.samples.map((s) => s.cpu), color: "#7c8cff", fill: "rgba(124,140,255,0.30)" },
+    ], { minMax: limit, limit: limit, format: (v) => v.toFixed(0) + "%", window: WINDOW });
+
+    const memLimitMb = (last.memory_limit || 0) / 1048576;
+    drawChart($("memChart"), [
+      { values: state.samples.map((s) => s.memory / 1048576), color: "#22d3ee", fill: "rgba(34,211,238,0.26)" },
+    ], { minMax: memLimitMb || undefined, limit: memLimitMb || undefined, format: (v) => fmtBytes(v * 1048576), window: WINDOW });
+
+    drawChart($("netChart"), [
+      { values: state.samples.map((s) => s.rx_rate / 1024), color: "#34d399" },
+      { values: state.samples.map((s) => s.tx_rate / 1024), color: "#a78bfa" },
+    ], { format: (v) => fmtRate(v * 1024), window: WINDOW });
+  }
+
+  let pending = false;
+  function scheduleRender() {
+    if (pending) return;
+    pending = true;
+    requestAnimationFrame(() => { pending = false; render(); });
+  }
+
+  function connect() {
+    const source = new EventSource("/api/stream" + suffix);
+    source.onopen = () => { $("conn").textContent = "live"; };
+    source.onerror = () => { $("conn").textContent = "reconnexion…"; };
+    source.addEventListener("snapshot", (event) => {
+      const data = JSON.parse(event.data);
+      state.samples = (data.samples || []).slice(-MAX);
+      state.state = data.state || "unknown";
+      state.source = data.source || "";
+      state.error = data.error || null;
+      if (data.cpu_limit) state.cpu_limit = data.cpu_limit;
+      render();
+    });
+    source.addEventListener("sample", (event) => {
+      state.samples.push(JSON.parse(event.data));
+      if (state.samples.length > MAX) state.samples.shift();
+      state.state = state.samples[state.samples.length - 1].state || state.state;
+      scheduleRender();
+    });
+    source.addEventListener("meta", (event) => {
+      const data = JSON.parse(event.data);
+      state.state = data.state || state.state;
+      state.source = data.source || state.source;
+      state.error = data.error || null;
+      render();
+    });
+  }
+
+  window.addEventListener("resize", scheduleRender);
+  connect();
+  setTimeout(() => { if (!state.samples.length) $("updated").textContent = "en attente de mesures…"; }, 3000);
+})();
+</script>
+</body>
+</html>
