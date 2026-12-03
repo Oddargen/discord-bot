@@ -50,6 +50,7 @@ class Settings(BaseSettings):
     log_file: Path | None = Field(default=None, validation_alias="LOG_FILE")
     bot_activity: str | None = Field(default=None, validation_alias="BOT_ACTIVITY")
     sync_commands: bool = Field(default=True, validation_alias="SYNC_COMMANDS")
+    members_intent: bool = Field(default=False, validation_alias="DISCORD_MEMBERS_INTENT")
 
     @field_validator("guild_ids", "owner_ids", mode="before")
     @classmethod

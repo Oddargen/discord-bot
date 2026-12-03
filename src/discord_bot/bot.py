@@ -21,7 +21,8 @@ class DiscordBot(commands.Bot):
 
     def __init__(self, settings: Settings, *, database: Database | None = None) -> None:
         intents = discord.Intents.default()
-        intents.members = True
+        intents.message_content = True
+        intents.members = settings.members_intent
 
         super().__init__(
             command_prefix=commands.when_mentioned,

@@ -32,6 +32,11 @@ class WelcomeCog(ModuleCog):
     def __init__(self, bot: DiscordBot) -> None:
         super().__init__(bot)
         self.repo = WelcomeRepository(bot.db)
+        if not bot.intents.members:
+            logger.warning(
+                "Server Members intent is disabled: join welcome messages will not be sent. "
+                "Enable it in the Discord developer portal and set DISCORD_MEMBERS_INTENT=true."
+            )
 
     welcome = app_commands.Group(
         name="welcome", description="Configures welcome messages.", guild_only=True
@@ -63,7 +68,7 @@ class WelcomeCog(ModuleCog):
             member=interaction.user.mention,
             user=interaction.user.name,
             guild=interaction.guild.name if interaction.guild else "",
-            count=len(interaction.guild.members) if interaction.guild else 0,
+            count=(interaction.guild.member_count or 0) if interaction.guild else 0,
         )
         await interaction.response.send_message(
             embed=embeds.success(

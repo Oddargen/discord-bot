@@ -51,6 +51,11 @@ async def test_all_modules_load(bot: DiscordBot) -> None:
     assert command_names(bot) == EXPECTED_TOP_LEVEL
 
 
+async def test_intents_do_not_require_members_by_default(bot: DiscordBot) -> None:
+    assert bot.intents.members is False
+    assert bot.intents.message_content is True
+
+
 async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
     rows = await bot.db.fetchall("SELECT name FROM sqlite_master WHERE type = 'table'")
     tables = {row["name"] for row in rows}
