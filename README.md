@@ -8,7 +8,10 @@
   <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-104%20passed-3fb950" alt="Tests: 104 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
-  <a href="https://sillydev.co.uk/deploy?repository=https://github.com/Oddargen/discord-bot&amp;runtime=python"><img src="https://sillydev.co.uk/deploy/button.svg" alt="Deploy to Silly Development" height="20"></a>
+</p>
+
+<p align="center">
+  <a href="https://sillydev.co.uk/deploy?repository=https://github.com/Oddargen/discord-bot&amp;runtime=python"><img src="https://sillydev.co.uk/deploy/button.svg" alt="Deploy to Silly Development" height="24"></a>
 </p>
 
 A modular Discord bot built on [discord.py](https://github.com/Rapptz/discord.py).
