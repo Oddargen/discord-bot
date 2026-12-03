@@ -46,11 +46,11 @@ class StatsCog(ModuleCog):
             channel = guild.get_channel(channel_id)
             if not isinstance(channel, discord.VoiceChannel):
                 continue
-            name = f"Membres : {guild.member_count or 0}"
+            name = f"Members: {guild.member_count or 0}"
             if channel.name == name:
                 continue
             try:
-                await channel.edit(name=name, reason="Compteur de membres")
+                await channel.edit(name=name, reason="Member counter")
             except discord.HTTPException:
                 logger.debug("Cannot rename stats channel %s", channel.id, exc_info=True)
 
@@ -58,7 +58,7 @@ class StatsCog(ModuleCog):
     async def before_counter(self) -> None:
         await self.bot.wait_until_ready()
 
-    @app_commands.command(name="stats", description="Affiche les statistiques du serveur.")
+    @app_commands.command(name="stats", description="Show server statistics.")
     @app_commands.guild_only()
     async def stats(self, interaction: discord.Interaction) -> None:
         guild = interaction.guild
@@ -68,31 +68,31 @@ class StatsCog(ModuleCog):
         text = sum(1 for channel in channels if isinstance(channel, discord.TextChannel))
         voice = sum(1 for channel in channels if isinstance(channel, discord.VoiceChannel))
         categories = sum(1 for channel in channels if isinstance(channel, discord.CategoryChannel))
-        result = embeds.info(f"Statistiques — {guild.name}", guild.description)
+        result = embeds.info(f"Statistics — {guild.name}", guild.description)
         if guild.icon is not None:
             result.set_thumbnail(url=guild.icon.url)
-        result.add_field(name="Membres", value=str(guild.member_count or 0), inline=True)
+        result.add_field(name="Members", value=str(guild.member_count or 0), inline=True)
         result.add_field(
-            name="Salons",
-            value=f"{text} texte · {voice} vocal · {categories} catégories",
+            name="Channels",
+            value=f"{text} text · {voice} voice · {categories} categories",
             inline=True,
         )
-        result.add_field(name="Rôles", value=str(len(guild.roles)), inline=True)
-        result.add_field(name="Émojis", value=str(len(guild.emojis)), inline=True)
+        result.add_field(name="Roles", value=str(len(guild.roles)), inline=True)
+        result.add_field(name="Emojis", value=str(len(guild.emojis)), inline=True)
         boosts = guild.premium_subscription_count or 0
         result.add_field(
             name="Boosts",
-            value=f"{boosts} (niveau {guild.premium_tier})",
+            value=f"{boosts} (level {guild.premium_tier})",
             inline=True,
         )
-        result.add_field(name="Propriétaire", value=f"<@{guild.owner_id}>", inline=True)
+        result.add_field(name="Owner", value=f"<@{guild.owner_id}>", inline=True)
         result.add_field(
-            name="Créé", value=discord.utils.format_dt(guild.created_at, "R"), inline=True
+            name="Created", value=discord.utils.format_dt(guild.created_at, "R"), inline=True
         )
         counter_id = await self.settings.get_int(guild.id, "stats_channel_id")
         if counter_id is not None:
             counter_channel = guild.get_channel(counter_id)
             if counter_channel is not None:
-                result.add_field(name="Compteur", value=counter_channel.mention, inline=True)
-        result.set_footer(text=f"ID : {guild.id}")
+                result.add_field(name="Counter", value=counter_channel.mention, inline=True)
+        result.set_footer(text=f"ID: {guild.id}")
         await interaction.response.send_message(embed=result)

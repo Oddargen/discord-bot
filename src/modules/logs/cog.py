@@ -58,14 +58,14 @@ class LogsCog(ModuleCog):
         if channel is None or message.channel.id == channel.id:
             return
         result = self._embed(
-            "Message supprimé",
-            truncate(message.content or "*aucun texte*", 1024),
+            "Message deleted",
+            truncate(message.content or "*no text*", 1024),
             embeds.COLOR_ERROR,
         )
-        result.add_field(name="Auteur", value=f"{message.author} (`{message.author.id}`)")
-        result.add_field(name="Salon", value=message.channel.mention)
+        result.add_field(name="Author", value=f"{message.author} (`{message.author.id}`)")
+        result.add_field(name="Channel", value=message.channel.mention)
         if message.attachments:
-            result.add_field(name="Pièces jointes", value=str(len(message.attachments)))
+            result.add_field(name="Attachments", value=str(len(message.attachments)))
         await self._send(channel, result)
 
     @commands.Cog.listener()
@@ -76,16 +76,16 @@ class LogsCog(ModuleCog):
         if channel is None or after.channel.id == channel.id:
             return
         result = self._embed(
-            "Message modifié", f"[Aller au message]({after.jump_url})", embeds.COLOR_WARNING
+            "Message edited", f"[Jump to message]({after.jump_url})", embeds.COLOR_WARNING
         )
         result.add_field(
-            name="Avant", value=truncate(before.content or "*vide*", 1024), inline=False
+            name="Before", value=truncate(before.content or "*empty*", 1024), inline=False
         )
         result.add_field(
-            name="Après", value=truncate(after.content or "*vide*", 1024), inline=False
+            name="After", value=truncate(after.content or "*empty*", 1024), inline=False
         )
-        result.add_field(name="Auteur", value=f"{after.author} (`{after.author.id}`)")
-        result.add_field(name="Salon", value=after.channel.mention)
+        result.add_field(name="Author", value=f"{after.author} (`{after.author.id}`)")
+        result.add_field(name="Channel", value=after.channel.mention)
         await self._send(channel, result)
 
     @commands.Cog.listener()
@@ -94,10 +94,12 @@ class LogsCog(ModuleCog):
         if channel is None:
             return
         result = self._embed(
-            "Membre rejoint", f"{member.mention} (`{member.id}`)", embeds.COLOR_SUCCESS
+            "Member joined", f"{member.mention} (`{member.id}`)", embeds.COLOR_SUCCESS
         )
-        result.add_field(name="Compte créé", value=discord.utils.format_dt(member.created_at, "R"))
-        result.add_field(name="Membres", value=str(member.guild.member_count or "?"))
+        result.add_field(
+            name="Account created", value=discord.utils.format_dt(member.created_at, "R")
+        )
+        result.add_field(name="Members", value=str(member.guild.member_count or "?"))
         result.set_thumbnail(url=member.display_avatar.url)
         await self._send(channel, result)
 
@@ -106,14 +108,10 @@ class LogsCog(ModuleCog):
         channel = await self._channel(member.guild)
         if channel is None:
             return
-        result = self._embed(
-            "Membre parti", f"{member} (`{member.id}`)", embeds.COLOR_WARNING
-        )
+        result = self._embed("Member left", f"{member} (`{member.id}`)", embeds.COLOR_WARNING)
         if member.joined_at is not None:
-            result.add_field(
-                name="Avait rejoint", value=discord.utils.format_dt(member.joined_at, "R")
-            )
-        result.add_field(name="Membres", value=str(member.guild.member_count or "?"))
+            result.add_field(name="Joined", value=discord.utils.format_dt(member.joined_at, "R"))
+        result.add_field(name="Members", value=str(member.guild.member_count or "?"))
         result.set_thumbnail(url=member.display_avatar.url)
         await self._send(channel, result)
 
@@ -122,7 +120,7 @@ class LogsCog(ModuleCog):
         channel = await self._channel(guild)
         if channel is None:
             return
-        result = self._embed("Membre banni", f"{user} (`{user.id}`)", embeds.COLOR_ERROR)
+        result = self._embed("Member banned", f"{user} (`{user.id}`)", embeds.COLOR_ERROR)
         result.set_thumbnail(url=user.display_avatar.url)
         await self._send(channel, result)
 
@@ -131,7 +129,7 @@ class LogsCog(ModuleCog):
         channel = await self._channel(guild)
         if channel is None:
             return
-        result = self._embed("Membre débanni", f"{user} (`{user.id}`)", embeds.COLOR_SUCCESS)
+        result = self._embed("Member unbanned", f"{user} (`{user.id}`)", embeds.COLOR_SUCCESS)
         result.set_thumbnail(url=user.display_avatar.url)
         await self._send(channel, result)
 
@@ -141,7 +139,7 @@ class LogsCog(ModuleCog):
         if log_channel is None:
             return
         result = self._embed(
-            "Salon créé", f"{channel.mention} (`{channel.id}`)", embeds.COLOR_SUCCESS
+            "Channel created", f"{channel.mention} (`{channel.id}`)", embeds.COLOR_SUCCESS
         )
         result.add_field(name="Type", value=str(channel.type))
         await self._send(log_channel, result)
@@ -152,7 +150,7 @@ class LogsCog(ModuleCog):
         if log_channel is None:
             return
         result = self._embed(
-            "Salon supprimé", f"`{channel.name}` (`{channel.id}`)", embeds.COLOR_ERROR
+            "Channel deleted", f"`{channel.name}` (`{channel.id}`)", embeds.COLOR_ERROR
         )
         result.add_field(name="Type", value=str(channel.type))
         await self._send(log_channel, result)
@@ -162,9 +160,7 @@ class LogsCog(ModuleCog):
         channel = await self._channel(role.guild)
         if channel is None:
             return
-        result = self._embed(
-            "Rôle créé", f"{role.mention} (`{role.id}`)", embeds.COLOR_SUCCESS
-        )
+        result = self._embed("Role created", f"{role.mention} (`{role.id}`)", embeds.COLOR_SUCCESS)
         await self._send(channel, result)
 
     @commands.Cog.listener()
@@ -172,9 +168,7 @@ class LogsCog(ModuleCog):
         channel = await self._channel(role.guild)
         if channel is None:
             return
-        result = self._embed(
-            "Rôle supprimé", f"`{role.name}` (`{role.id}`)", embeds.COLOR_ERROR
-        )
+        result = self._embed("Role deleted", f"`{role.name}` (`{role.id}`)", embeds.COLOR_ERROR)
         await self._send(channel, result)
 
     @commands.Cog.listener()
@@ -184,17 +178,17 @@ class LogsCog(ModuleCog):
             return
         changes: list[str] = []
         if before.name != after.name:
-            changes.append(f"Nom : `{before.name}` → `{after.name}`")
+            changes.append(f"Name: `{before.name}` → `{after.name}`")
         if before.color != after.color:
-            changes.append(f"Couleur : `{before.color}` → `{after.color}`")
+            changes.append(f"Color: `{before.color}` → `{after.color}`")
         if before.hoist != after.hoist:
-            changes.append(f"Affiché séparément : `{before.hoist}` → `{after.hoist}`")
+            changes.append(f"Hoisted: `{before.hoist}` → `{after.hoist}`")
         if before.mentionable != after.mentionable:
-            changes.append(f"Mentionnable : `{before.mentionable}` → `{after.mentionable}`")
+            changes.append(f"Mentionable: `{before.mentionable}` → `{after.mentionable}`")
         if not changes:
             return
         result = self._embed(
-            "Rôle modifié", f"{after.mention} (`{after.id}`)", embeds.COLOR_WARNING
+            "Role updated", f"{after.mention} (`{after.id}`)", embeds.COLOR_WARNING
         )
         result.description = "\n".join(changes)
         await self._send(channel, result)
@@ -212,14 +206,12 @@ class LogsCog(ModuleCog):
         if channel is None:
             return
         if before.channel is None and after.channel is not None:
-            description = f"{member.mention} a rejoint {after.channel.mention}"
+            description = f"{member.mention} joined {after.channel.mention}"
             color = embeds.COLOR_SUCCESS
         elif before.channel is not None and after.channel is None:
-            description = f"{member.mention} a quitté {before.channel.mention}"
+            description = f"{member.mention} left {before.channel.mention}"
             color = embeds.COLOR_WARNING
         else:
-            description = (
-                f"{member.mention} : {before.channel.mention} → {after.channel.mention}"
-            )
+            description = f"{member.mention}: {before.channel.mention} → {after.channel.mention}"
             color = embeds.COLOR_INFO
-        await self._send(channel, self._embed("Vocal", description, color))
+        await self._send(channel, self._embed("Voice", description, color))

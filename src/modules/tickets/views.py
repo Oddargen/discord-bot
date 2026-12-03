@@ -18,7 +18,7 @@ class TicketPanelView(discord.ui.View):
         self.cog = cog
 
     @discord.ui.button(
-        label="Ouvrir un ticket",
+        label="Open a ticket",
         emoji="🎫",
         style=discord.ButtonStyle.primary,
         custom_id="tickets:open",
@@ -37,7 +37,7 @@ class TicketControlView(discord.ui.View):
         self.cog = cog
 
     @discord.ui.button(
-        label="Fermer",
+        label="Close",
         emoji="🔒",
         style=discord.ButtonStyle.danger,
         custom_id="tickets:close",
@@ -48,7 +48,7 @@ class TicketControlView(discord.ui.View):
         await self.cog.close_ticket(interaction, interaction.channel)
 
     @discord.ui.button(
-        label="Prendre en charge",
+        label="Claim",
         emoji="🙋",
         style=discord.ButtonStyle.secondary,
         custom_id="tickets:claim",

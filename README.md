@@ -188,11 +188,11 @@ channel, role and voice events work without it.
 1. Run `/ticket panel` in the support channel (Manage Server required).
 2. In `/config` → Tickets, set the category, the support role and the
    transcript channel.
-3. Members click **Ouvrir un ticket** and get a private channel; a member can
+3. Members click **Open a ticket** and get a private channel; a member can
    only have one open ticket at a time.
-4. Staff use **Prendre en charge** or `/ticket claim`, and `/ticket add` /
+4. Staff use **Claim** or `/ticket claim`, and `/ticket add` /
    `/ticket remove` to invite or remove someone.
-5. **Fermer** (or `/ticket close`) writes `ticket-0001.txt` to the transcript
+5. **Close** (or `/ticket close`) writes `ticket-0001.txt` to the transcript
    channel and deletes the ticket channel after 5 seconds.
 
 ## GitHub feed

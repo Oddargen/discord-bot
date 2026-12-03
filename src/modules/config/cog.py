@@ -27,7 +27,7 @@ class ConfigCog(ModuleCog):
 
     @app_commands.command(
         name="config",
-        description="Configure le bot pour ce serveur (logs, tickets, GitHub, stats).",
+        description="Configure the bot for this server (logs, tickets, GitHub, stats).",
     )
     @app_commands.default_permissions(manage_guild=True)
     @app_commands.guild_only()

@@ -21,7 +21,7 @@ def test_issue_event() -> None:
         },
     )
     assert embed is not None
-    assert embed.title == "Issue ouverte"
+    assert embed.title == "Issue opened"
     assert "#3" in (embed.description or "")
 
 
@@ -43,7 +43,7 @@ def test_pull_request_merged() -> None:
         },
     )
     assert embed is not None
-    assert embed.title == "Pull request fusionnée"
+    assert embed.title == "Pull request merged"
 
 
 def test_push_event() -> None:
@@ -76,7 +76,7 @@ def test_release_event() -> None:
         },
     )
     assert embed is not None
-    assert embed.title == "Nouvelle release"
+    assert embed.title == "New release"
     assert "v1.0" in (embed.description or "")
 
 

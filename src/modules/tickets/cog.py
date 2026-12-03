@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 
 class TicketsCog(ModuleCog):
     module_name = "tickets"
-    ticket = app_commands.Group(name="ticket", description="Système de tickets", guild_only=True)
+    ticket = app_commands.Group(name="ticket", description="Ticket system", guild_only=True)
 
     def __init__(self, bot: DiscordBot) -> None:
         super().__init__(bot)
@@ -60,17 +60,16 @@ class TicketsCog(ModuleCog):
         category = guild.get_channel(category_id) if category_id is not None else None
         if not isinstance(category, discord.CategoryChannel):
             await interaction.response.send_message(
-                "Les tickets ne sont pas configurés. Un administrateur doit "
-                "définir une catégorie dans `/config`.",
+                "Tickets are not configured. An administrator must set a category in `/config`.",
                 ephemeral=True,
             )
             return
         existing = await self.repo.get_open_for_user(guild.id, interaction.user.id)
         if existing is not None:
             channel = guild.get_channel(existing.channel_id)
-            where = channel.mention if channel is not None else "un salon existant"
+            where = channel.mention if channel is not None else "an existing channel"
             await interaction.response.send_message(
-                f"Tu as déjà un ticket ouvert : {where}.", ephemeral=True
+                f"You already have an open ticket: {where}.", ephemeral=True
             )
             return
 
@@ -109,13 +108,13 @@ class TicketsCog(ModuleCog):
                 category=category,
                 overwrites=overwrites,
                 topic=f"Ticket #{number:04d} · {interaction.user} ({interaction.user.id})",
-                reason=f"Ticket ouvert par {interaction.user}",
+                reason=f"Ticket opened by {interaction.user}",
             )
         except discord.HTTPException:
             logger.warning("Cannot create a ticket channel in guild %s", guild.id, exc_info=True)
             await interaction.followup.send(
-                "Impossible de créer le salon du ticket. Vérifie les permissions du "
-                "bot et la limite de salons de la catégorie.",
+                "Could not create the ticket channel. Check the bot permissions and the "
+                "category channel limit.",
                 ephemeral=True,
             )
             return
@@ -123,35 +122,35 @@ class TicketsCog(ModuleCog):
         await self.repo.create(guild.id, channel.id, interaction.user.id, number)
         embed = embeds.info(
             f"Ticket #{number:04d}",
-            f"Bienvenue {interaction.user.mention} !\nDécris ta demande, l'équipe va te répondre.",
+            f"Welcome {interaction.user.mention}!\nDescribe your request and the team will reply.",
         )
         if support is not None:
             embed.add_field(name="Support", value=support.mention)
-        embed.set_footer(text="Utilise /ticket close ou le bouton Fermer.")
+        embed.set_footer(text="Use /ticket close or the Close button.")
         await channel.send(
             content=support.mention if support is not None else None,
             embed=embed,
             view=TicketControlView(self),
         )
-        await interaction.followup.send(f"Ticket créé : {channel.mention}", ephemeral=True)
+        await interaction.followup.send(f"Ticket created: {channel.mention}", ephemeral=True)
 
     async def close_ticket(
         self, interaction: discord.Interaction, channel: discord.abc.GuildChannel | None
     ) -> None:
         if not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
-                "Cette commande doit être utilisée dans un ticket.", ephemeral=True
+                "This command must be used inside a ticket.", ephemeral=True
             )
             return
         ticket = await self.repo.get_by_channel(channel.id)
         if ticket is None or ticket.status != "open":
             await interaction.response.send_message(
-                "Ce salon n'est pas un ticket ouvert.", ephemeral=True
+                "This channel is not an open ticket.", ephemeral=True
             )
             return
         if interaction.user.id != ticket.user_id and not await self._is_support(interaction):
             await interaction.response.send_message(
-                "Seul l'auteur du ticket ou le support peut le fermer.", ephemeral=True
+                "Only the ticket author or support can close it.", ephemeral=True
             )
             return
 
@@ -163,8 +162,8 @@ class TicketsCog(ModuleCog):
         )
         if isinstance(log_channel, discord.TextChannel):
             log_embed = embeds.info(
-                f"Ticket #{ticket.number:04d} fermé",
-                f"Auteur : <@{ticket.user_id}> · Fermé par {interaction.user.mention}",
+                f"Ticket #{ticket.number:04d} closed",
+                f"Author: <@{ticket.user_id}> · Closed by {interaction.user.mention}",
             )
             transcript_file = discord.File(
                 io.BytesIO(transcript.encode("utf-8")),
@@ -179,11 +178,11 @@ class TicketsCog(ModuleCog):
 
         await self.repo.close(channel.id)
         with contextlib.suppress(discord.HTTPException):
-            await channel.send("Ticket fermé. Ce salon sera supprimé dans 5 secondes.")
-        await interaction.followup.send("Ticket fermé, transcript envoyé.", ephemeral=True)
+            await channel.send("Ticket closed. This channel will be deleted in 5 seconds.")
+        await interaction.followup.send("Ticket closed, transcript sent.", ephemeral=True)
         await asyncio.sleep(5)
         try:
-            await channel.delete(reason=f"Ticket fermé par {interaction.user}")
+            await channel.delete(reason=f"Ticket closed by {interaction.user}")
         except discord.HTTPException:
             logger.debug("Cannot delete ticket channel %s", channel.id, exc_info=True)
 
@@ -192,42 +191,40 @@ class TicketsCog(ModuleCog):
     ) -> None:
         if not isinstance(channel, discord.TextChannel):
             await interaction.response.send_message(
-                "Cette commande doit être utilisée dans un ticket.", ephemeral=True
+                "This command must be used inside a ticket.", ephemeral=True
             )
             return
         ticket = await self.repo.get_by_channel(channel.id)
         if ticket is None or ticket.status != "open":
             await interaction.response.send_message(
-                "Ce salon n'est pas un ticket ouvert.", ephemeral=True
+                "This channel is not an open ticket.", ephemeral=True
             )
             return
         if not await self._is_support(interaction):
             await interaction.response.send_message(
-                "Seul le support peut prendre en charge un ticket.", ephemeral=True
+                "Only support can claim a ticket.", ephemeral=True
             )
             return
         if ticket.claimed_by == interaction.user.id:
             await interaction.response.send_message(
-                "Tu as déjà pris ce ticket en charge.", ephemeral=True
+                "You already claimed this ticket.", ephemeral=True
             )
             return
         await self.repo.claim(channel.id, interaction.user.id)
-        await interaction.response.send_message(
-            f"Ticket pris en charge par {interaction.user.mention}."
-        )
+        await interaction.response.send_message(f"Ticket claimed by {interaction.user.mention}.")
 
     async def _transcript(self, channel: discord.TextChannel, ticket: Ticket) -> str:
         lines = [
             f"Ticket #{ticket.number:04d}",
-            f"Serveur : {channel.guild.name} ({channel.guild.id})",
-            f"Auteur : {ticket.user_id}",
-            f"Salon : #{channel.name} ({channel.id})",
-            f"Ouvert le : {ticket.created_at}",
+            f"Server: {channel.guild.name} ({channel.guild.id})",
+            f"Author: {ticket.user_id}",
+            f"Channel: #{channel.name} ({channel.id})",
+            f"Opened: {ticket.created_at}",
             "",
         ]
         messages = [message async for message in channel.history(limit=500)]
         if len(messages) == 500:
-            lines.append("(transcript limité aux 500 derniers messages)")
+            lines.append("(transcript limited to the last 500 messages)")
             lines.append("")
         for message in reversed(messages):
             created = message.created_at.strftime("%Y-%m-%d %H:%M:%S")
@@ -245,42 +242,41 @@ class TicketsCog(ModuleCog):
         if ticket is not None and ticket.status == "open":
             await self.repo.close(channel.id)
 
-    @ticket.command(name="panel", description="Publie le panneau d'ouverture de tickets.")
+    @ticket.command(name="panel", description="Post the ticket opening panel.")
     @app_commands.default_permissions(manage_guild=True)
     async def panel(self, interaction: discord.Interaction) -> None:
         embed = embeds.info(
             "Support",
-            "Besoin d'aide ? Clique sur le bouton ci-dessous pour ouvrir un "
-            "ticket privé avec l'équipe.",
+            "Need help? Click the button below to open a private ticket with the team.",
         )
-        embed.set_footer(text="Un seul ticket ouvert par membre.")
+        embed.set_footer(text="One open ticket per member.")
         await interaction.response.send_message(embed=embed, view=TicketPanelView(self))
 
-    @ticket.command(name="close", description="Ferme le ticket courant.")
+    @ticket.command(name="close", description="Close the current ticket.")
     async def close(self, interaction: discord.Interaction) -> None:
         await self.close_ticket(interaction, interaction.channel)
 
-    @ticket.command(name="claim", description="Prend en charge le ticket courant.")
+    @ticket.command(name="claim", description="Claim the current ticket.")
     async def claim(self, interaction: discord.Interaction) -> None:
         await self.claim_ticket(interaction, interaction.channel)
 
-    @ticket.command(name="add", description="Ajoute un membre au ticket.")
-    @app_commands.describe(member="Membre à ajouter")
+    @ticket.command(name="add", description="Add a member to the ticket.")
+    @app_commands.describe(member="Member to add")
     async def add(self, interaction: discord.Interaction, member: discord.Member) -> None:
         if not isinstance(interaction.channel, discord.TextChannel):
             await interaction.response.send_message(
-                "Cette commande doit être utilisée dans un ticket.", ephemeral=True
+                "This command must be used inside a ticket.", ephemeral=True
             )
             return
         ticket = await self.repo.get_by_channel(interaction.channel.id)
         if ticket is None or ticket.status != "open":
             await interaction.response.send_message(
-                "Ce salon n'est pas un ticket ouvert.", ephemeral=True
+                "This channel is not an open ticket.", ephemeral=True
             )
             return
         if not await self._is_support(interaction):
             await interaction.response.send_message(
-                "Seul le support peut ajouter un membre.", ephemeral=True
+                "Only support can add a member.", ephemeral=True
             )
             return
         await interaction.channel.set_permissions(
@@ -290,31 +286,31 @@ class TicketsCog(ModuleCog):
             read_message_history=True,
             attach_files=True,
         )
-        await interaction.response.send_message(f"{member.mention} a été ajouté au ticket.")
+        await interaction.response.send_message(f"{member.mention} was added to the ticket.")
 
-    @ticket.command(name="remove", description="Retire un membre du ticket.")
-    @app_commands.describe(member="Membre à retirer")
+    @ticket.command(name="remove", description="Remove a member from the ticket.")
+    @app_commands.describe(member="Member to remove")
     async def remove(self, interaction: discord.Interaction, member: discord.Member) -> None:
         if not isinstance(interaction.channel, discord.TextChannel):
             await interaction.response.send_message(
-                "Cette commande doit être utilisée dans un ticket.", ephemeral=True
+                "This command must be used inside a ticket.", ephemeral=True
             )
             return
         ticket = await self.repo.get_by_channel(interaction.channel.id)
         if ticket is None or ticket.status != "open":
             await interaction.response.send_message(
-                "Ce salon n'est pas un ticket ouvert.", ephemeral=True
+                "This channel is not an open ticket.", ephemeral=True
             )
             return
         if not await self._is_support(interaction):
             await interaction.response.send_message(
-                "Seul le support peut retirer un membre.", ephemeral=True
+                "Only support can remove a member.", ephemeral=True
             )
             return
         if member.id == ticket.user_id:
             await interaction.response.send_message(
-                "Impossible de retirer l'auteur du ticket.", ephemeral=True
+                "Cannot remove the ticket author.", ephemeral=True
             )
             return
         await interaction.channel.set_permissions(member, overwrite=None)
-        await interaction.response.send_message(f"{member.mention} a été retiré du ticket.")
+        await interaction.response.send_message(f"{member.mention} was removed from the ticket.")

@@ -14,7 +14,7 @@ from ui import embeds
 def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
     kind = event.get("type")
     payload = event.get("payload") or {}
-    actor = (event.get("actor") or {}).get("login") or "inconnu"
+    actor = (event.get("actor") or {}).get("login") or "unknown"
 
     if kind == "IssuesEvent":
         issue = payload.get("issue") or {}
@@ -22,9 +22,9 @@ def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
         if action not in {"opened", "closed", "reopened"}:
             return None
         titles = {
-            "opened": "Issue ouverte",
-            "closed": "Issue fermée",
-            "reopened": "Issue rouverte",
+            "opened": "Issue opened",
+            "closed": "Issue closed",
+            "reopened": "Issue reopened",
         }
         title = titles[action]
         issue_title = issue.get("title") or (
@@ -46,13 +46,13 @@ def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
         if action not in {"opened", "closed", "reopened"}:
             return None
         if action == "closed" and pull.get("merged"):
-            title = "Pull request fusionnée"
+            title = "Pull request merged"
             color = embeds.COLOR_SUCCESS
         else:
             titles = {
-                "opened": "Pull request ouverte",
-                "closed": "Pull request fermée",
-                "reopened": "Pull request rouverte",
+                "opened": "Pull request opened",
+                "closed": "Pull request closed",
+                "reopened": "Pull request reopened",
             }
             title = titles[action]
             color = embeds.COLOR_INFO
@@ -81,8 +81,8 @@ def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
             url = commit.get("url")
             lines.append(f"[`{sha}`]({url}) {message}" if url else f"`{sha}` {message}")
         result = embeds.embed(
-            title=f"Commits sur `{branch}`",
-            description="\n".join(lines) or "Aucun détail de commit.",
+            title=f"Commits on `{branch}`",
+            description="\n".join(lines) or "No commit details.",
             color=embeds.COLOR_INFO,
         )
     elif kind == "ReleaseEvent":
@@ -90,7 +90,7 @@ def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
             return None
         release = payload.get("release") or {}
         name = release.get("name") or release.get("tag_name") or "release"
-        title = "Nouvelle release"
+        title = "New release"
         result = embeds.embed(
             title=title,
             description=f"[{name}]({release.get('html_url')})",
@@ -99,8 +99,8 @@ def format_event(repo: str, event: dict[str, Any]) -> discord.Embed | None:
     else:
         return None
 
-    result.add_field(name="Auteur", value=actor, inline=True)
-    result.add_field(name="Dépôt", value=f"`{repo}`", inline=True)
+    result.add_field(name="Author", value=actor, inline=True)
+    result.add_field(name="Repository", value=f"`{repo}`", inline=True)
     created_at = event.get("created_at")
     if created_at:
         with contextlib.suppress(ValueError):

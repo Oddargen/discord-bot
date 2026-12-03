@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -92,7 +92,7 @@
       </div>
     </div>
     <div class="head-right">
-      <span id="conn" class="pill">connexion…</span>
+      <span id="conn" class="pill">connecting…</span>
       <span id="state" class="pill state" data-state="unknown">unknown</span>
     </div>
   </header>
@@ -102,8 +102,8 @@
   <section class="cards">
     <div class="card"><span>CPU</span><strong id="cpu">–</strong><small id="cpuSub">–</small></div>
     <div class="card"><span>RAM</span><strong id="ram">–</strong><small id="ramSub">–</small></div>
-    <div class="card"><span>Disque</span><strong id="disk">–</strong><small id="diskSub">–</small></div>
-    <div class="card"><span>Réseau</span><strong id="net">–</strong><small id="netSub">–</small></div>
+    <div class="card"><span>Disk</span><strong id="disk">–</strong><small id="diskSub">–</small></div>
+    <div class="card"><span>Network</span><strong id="net">–</strong><small id="netSub">–</small></div>
     <div class="card"><span>Uptime</span><strong id="uptime">–</strong><small id="uptimeSub">–</small></div>
   </section>
 
@@ -113,17 +113,17 @@
   </section>
 
   <section class="chart-card">
-    <div class="chart-head"><h2>Mémoire</h2><span id="memRange"></span></div>
+    <div class="chart-head"><h2>Memory</h2><span id="memRange"></span></div>
     <canvas id="memChart"></canvas>
   </section>
 
   <section class="chart-card">
-    <div class="chart-head"><h2>Réseau</h2><span id="netRange"></span></div>
+    <div class="chart-head"><h2>Network</h2><span id="netRange"></span></div>
     <canvas id="netChart"></canvas>
   </section>
 
   <footer>
-    <span id="source">source : –</span>
+    <span id="source">source: –</span>
     <span id="updated">–</span>
   </footer>
 </div>
@@ -261,31 +261,31 @@
     const stateEl = $("state");
     stateEl.textContent = state.state || "unknown";
     stateEl.dataset.state = state.state || "unknown";
-    $("source").textContent = "source : " + (state.source || "–");
+    $("source").textContent = "source: " + (state.source || "–");
     const errorEl = $("error");
     if (state.error) { errorEl.textContent = state.error; errorEl.hidden = false; }
     else { errorEl.hidden = true; }
 
     if (!last) {
-      $("updated").textContent = "en attente de mesures…";
+      $("updated").textContent = "waiting for samples…";
       return;
     }
 
     const limit = state.cpu_limit || 25;
     $("cpu").textContent = last.cpu.toFixed(1) + " %";
-    $("cpuSub").textContent = "limite " + limit + " %";
+    $("cpuSub").textContent = "limit " + limit + " %";
     $("ram").textContent = fmtBytes(last.memory);
     const memPct = last.memory_limit ? Math.round((last.memory / last.memory_limit) * 100) : 0;
     $("ramSub").textContent = last.memory_limit
-      ? "sur " + fmtBytes(last.memory_limit) + " · " + memPct + " %"
-      : "limite inconnue";
+      ? "of " + fmtBytes(last.memory_limit) + " · " + memPct + " %"
+      : "unknown limit";
     $("disk").textContent = fmtBytes(last.disk);
-    $("diskSub").textContent = "fichiers du serveur";
+    $("diskSub").textContent = "server files";
     $("net").textContent = "↓ " + fmtRate(last.rx_rate);
     $("netSub").textContent = "↑ " + fmtRate(last.tx_rate);
     $("uptime").textContent = fmtUptime(last.uptime);
-    $("uptimeSub").textContent = "depuis le démarrage";
-    $("updated").textContent = state.samples.length + " mesures · " + timeLabel(last.ts);
+    $("uptimeSub").textContent = "since start";
+    $("updated").textContent = state.samples.length + " samples · " + timeLabel(last.ts);
 
     $("cpuRange").textContent = "max " + limit + " %";
     $("memRange").textContent = last.memory_limit ? fmtBytes(last.memory_limit) : "";
@@ -316,7 +316,7 @@
   function connect() {
     const source = new EventSource("/api/stream" + suffix);
     source.onopen = () => { $("conn").textContent = "live"; };
-    source.onerror = () => { $("conn").textContent = "reconnexion…"; };
+    source.onerror = () => { $("conn").textContent = "reconnecting…"; };
     source.addEventListener("snapshot", (event) => {
       const data = JSON.parse(event.data);
       state.samples = (data.samples || []).slice(-MAX);
@@ -343,7 +343,7 @@
 
   window.addEventListener("resize", scheduleRender);
   connect();
-  setTimeout(() => { if (!state.samples.length) $("updated").textContent = "en attente de mesures…"; }, 3000);
+  setTimeout(() => { if (!state.samples.length) $("updated").textContent = "waiting for samples…"; }, 3000);
 })();
 </script>
 </body>

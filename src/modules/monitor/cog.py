@@ -55,7 +55,7 @@ class MonitorCog(ModuleCog):
 
     @app_commands.command(
         name="monitor",
-        description="Affiche le dashboard de ressources et l'usage actuel.",
+        description="Show the resource dashboard and current usage.",
     )
     @app_commands.guild_only()
     async def monitor(self, interaction: discord.Interaction) -> None:
@@ -63,19 +63,17 @@ class MonitorCog(ModuleCog):
         lines: list[str] = []
         url = self.service.public_url()
         if url:
-            lines.append(f"[Ouvrir le dashboard]({url})")
+            lines.append(f"[Open the dashboard]({url})")
         else:
-            lines.append(
-                f"Dashboard sur le port **{self.service.port}** de l'allocation du serveur."
-            )
+            lines.append(f"Dashboard on port **{self.service.port}** of the server allocation.")
         if sample is not None:
             lines.append(
                 f"CPU **{sample.cpu:.1f} %** · RAM **{sample.memory / 1048576:.0f} MB** "
-                f"· Disque **{sample.disk / 1048576:.0f} MB**"
+                f"· Disk **{sample.disk / 1048576:.0f} MB**"
             )
-            lines.append(f"Source : **{self.service.store.source}** · État : **{sample.state}**")
+            lines.append(f"Source: **{self.service.store.source}** · State: **{sample.state}**")
         else:
-            lines.append("En attente des premières mesures…")
+            lines.append("Waiting for the first samples…")
         if self.service.store.error:
             lines.append(f"⚠️ {self.service.store.error}")
         await interaction.response.send_message(

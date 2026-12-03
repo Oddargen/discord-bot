@@ -137,7 +137,7 @@ class ModerationCog(ModuleCog):
     ) -> None:
         self._check_target(interaction, member)
         reason_text = reason or DEFAULT_REASON
-        await member.kick(reason=f"{interaction.user} : {reason_text}")
+        await member.kick(reason=f"{interaction.user}: {reason_text}")
         if interaction.guild is not None:
             await self._send_log(
                 interaction.guild,
@@ -163,7 +163,7 @@ class ModerationCog(ModuleCog):
         self._check_target(interaction, member)
         reason_text = reason or DEFAULT_REASON
         await member.ban(
-            reason=f"{interaction.user} : {reason_text}",
+            reason=f"{interaction.user}: {reason_text}",
             delete_message_seconds=delete_days * 86400,
         )
         if interaction.guild is not None:
@@ -201,7 +201,7 @@ class ModerationCog(ModuleCog):
             raise UserError("The provided ID is not a valid Discord ID.") from exc
 
         reason_text = reason or DEFAULT_REASON
-        await interaction.guild.unban(target, reason=f"{interaction.user} : {reason_text}")
+        await interaction.guild.unban(target, reason=f"{interaction.user}: {reason_text}")
         await self._send_log(
             interaction.guild,
             self._action_embed(
@@ -238,7 +238,7 @@ class ModerationCog(ModuleCog):
             raise UserError("The maximum timeout duration is 28 days.")
 
         reason_text = reason or DEFAULT_REASON
-        await member.timeout(delta, reason=f"{interaction.user} : {reason_text}")
+        await member.timeout(delta, reason=f"{interaction.user}: {reason_text}")
         if interaction.guild is not None:
             await self._send_log(
                 interaction.guild,
@@ -270,7 +270,7 @@ class ModerationCog(ModuleCog):
     ) -> None:
         self._check_target(interaction, member)
         reason_text = reason or DEFAULT_REASON
-        await member.timeout(None, reason=f"{interaction.user} : {reason_text}")
+        await member.timeout(None, reason=f"{interaction.user}: {reason_text}")
         await interaction.response.send_message(
             embed=embeds.success("Timeout removed", f"{member.mention} can speak again."),
             ephemeral=True,
