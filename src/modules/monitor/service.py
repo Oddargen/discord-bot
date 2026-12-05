@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import logging
 import os
+import socket
 from typing import TYPE_CHECKING
 
 from aiohttp import web
@@ -40,9 +41,11 @@ class MonitorService:
         if self.settings.monitor_public_url:
             return self.settings.monitor_public_url
         host = os.environ.get("SERVER_IP", "")
-        if host and host not in ("0.0.0.0", "::", "127.0.0.1"):
-            return f"http://{host}:{self.port}"
-        return None
+        if not host or host in ("0.0.0.0", "::", "127.0.0.1"):
+            return None
+        with contextlib.suppress(OSError):
+            host = socket.gethostbyaddr(host)[0]
+        return f"http://{host}:{self.port}"
 
     async def start(self) -> None:
         if not self.enabled:
