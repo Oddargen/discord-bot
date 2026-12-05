@@ -189,15 +189,34 @@ class LogsCog(ModuleCog):
     async def _channel(self, guild: discord.Guild) -> discord.TextChannel | None:
         channel_id = await self.settings.get_int(guild.id, "log_channel_id")
         if channel_id is None:
+            logger.debug("No activity log channel configured for guild %s", guild.id)
             return None
         channel = guild.get_channel(channel_id)
-        return channel if isinstance(channel, discord.TextChannel) else None
+        if not isinstance(channel, discord.TextChannel):
+            logger.warning(
+                "Activity log channel %s is missing or not textual in guild %s",
+                channel_id,
+                guild.id,
+            )
+            return None
+        return channel
 
     async def _send(self, channel: discord.TextChannel, embed: discord.Embed) -> None:
         try:
             await channel.send(embed=embed)
+            logger.info(
+                "Activity event guild=%s channel=%s title=%s",
+                channel.guild.id,
+                channel.id,
+                embed.title or "event",
+            )
         except discord.HTTPException:
-            logger.warning("Cannot write to log channel %s", channel.id, exc_info=True)
+            logger.warning(
+                "Cannot write activity event to channel %s in guild %s",
+                channel.id,
+                channel.guild.id,
+                exc_info=True,
+            )
 
     @staticmethod
     def _embed(

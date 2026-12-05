@@ -172,6 +172,8 @@ class PollinationsClient:
         async with self._catalog_lock:
             if not force and self._catalog and time.monotonic() - self._catalog_at < CATALOG_TTL:
                 return list(self._catalog[:limit])
+            started = time.monotonic()
+            logger.debug("Pollinations catalogue request")
             try:
                 async with (
                     self._session_factory(timeout=self._timeout()) as session,
@@ -189,6 +191,11 @@ class PollinationsClient:
             if selected:
                 self._catalog = selected
                 self._catalog_at = time.monotonic()
+            logger.debug(
+                "Pollinations catalogue loaded: %d model(s) in %.0fms",
+                len(selected),
+                (time.monotonic() - started) * 1000,
+            )
             return list(self._catalog[:limit])
 
     async def model_for(self, guild_id: int | None, override: str | None = None) -> str:
@@ -230,7 +237,15 @@ class PollinationsClient:
             payload_base["tool_choice"] = "auto"
 
         last_error: str | None = None
-        for candidate in await self._models_to_try(model):
+        candidates = await self._models_to_try(model)
+        logger.debug(
+            "Pollinations chat start messages=%d tools=%d candidates=%s",
+            len(messages),
+            len(tools or []),
+            candidates,
+        )
+        for candidate in candidates:
+            started = time.monotonic()
             try:
                 async with (
                     self._session_factory(timeout=self._timeout()) as session,
@@ -266,6 +281,13 @@ class PollinationsClient:
             content = str(choice.get("content") or "").strip()
             tool_calls = choice.get("tool_calls") or []
             if content or tool_calls:
+                logger.info(
+                    "Pollinations chat ok model=%s duration=%.0fms chars=%d tool_calls=%d",
+                    candidate,
+                    (time.monotonic() - started) * 1000,
+                    len(content),
+                    len(tool_calls),
+                )
                 return ChatResult(
                     content=content,
                     model=candidate,
@@ -273,6 +295,9 @@ class PollinationsClient:
                     raw_message=choice,
                 )
             last_error = "empty_response"
+        logger.warning(
+            "Pollinations chat failed after %d model(s): %s", len(candidates), last_error
+        )
         return ChatResult(error=last_error or "all_failed")
 
     async def stream_chat(
@@ -294,7 +319,15 @@ class PollinationsClient:
             payload_base["tool_choice"] = "auto"
 
         last_error: str | None = None
-        for candidate in await self._models_to_try(model):
+        candidates = await self._models_to_try(model)
+        logger.debug(
+            "Pollinations stream start messages=%d tools=%d candidates=%s",
+            len(messages),
+            len(tools or []),
+            candidates,
+        )
+        for candidate in candidates:
+            started = time.monotonic()
             try:
                 async with (
                     self._session_factory(timeout=self._timeout()) as session,
@@ -323,6 +356,13 @@ class PollinationsClient:
                 continue
 
             if content or tool_calls:
+                logger.info(
+                    "Pollinations stream ok model=%s duration=%.0fms chars=%d tool_calls=%d",
+                    candidate,
+                    (time.monotonic() - started) * 1000,
+                    len(content),
+                    len(tool_calls),
+                )
                 raw_message: dict[str, Any] = {"role": "assistant", "content": content}
                 if tool_calls:
                     raw_message["tool_calls"] = tool_calls
@@ -334,7 +374,11 @@ class PollinationsClient:
                 )
             last_error = "empty_stream"
 
-        logger.warning("Streaming unavailable (%s); falling back to a normal request", last_error)
+        logger.warning(
+            "Streaming unavailable after %d model(s) (%s); falling back to a normal request",
+            len(candidates),
+            last_error,
+        )
         return await self.chat(messages, model=model, tools=tools)
 
     async def _consume_stream(
@@ -385,6 +429,8 @@ class PollinationsClient:
         if not self.has_key or not text.strip():
             return None
         model = model or self.settings.pollinations_embedding_model
+        started = time.monotonic()
+        logger.debug("Pollinations embeddings start model=%s chars=%d", model, len(text))
         try:
             async with (
                 self._session_factory(timeout=self._timeout()) as session,
@@ -398,7 +444,14 @@ class PollinationsClient:
                 payload = await response.json()
             vector = payload["data"][0]["embedding"]
             if not isinstance(vector, list):
+                logger.warning("Pollinations embeddings returned no vector")
                 return None
+            logger.debug(
+                "Pollinations embeddings ok model=%s dimensions=%d duration=%.0fms",
+                model,
+                len(vector),
+                (time.monotonic() - started) * 1000,
+            )
             return [float(value) for value in vector]
         except Exception as exc:
             logger.warning("Pollinations embeddings failed: %s", exc)

@@ -129,6 +129,7 @@ class GitHubCog(ModuleCog):
 
     @tasks.loop(minutes=5)
     async def poll(self) -> None:
+        logger.debug("GitHub poll cycle for %d guild(s)", len(self.bot.guilds))
         for guild in self.bot.guilds:
             channel_id = await self.settings.get_int(guild.id, "github_channel_id")
             if channel_id is None:
@@ -144,6 +145,7 @@ class GitHubCog(ModuleCog):
         await self.bot.wait_until_ready()
 
     async def _poll_repo(self, guild_id: int, channel: discord.TextChannel, repo: str) -> None:
+        logger.debug("GitHub poll guild=%s repo=%s channel=%s", guild_id, repo, channel.id)
         session = self._ensure_session()
         url = f"https://api.github.com/repos/{repo}/events?per_page=30"
         headers: dict[str, str] = {}
@@ -153,22 +155,30 @@ class GitHubCog(ModuleCog):
         try:
             async with session.get(url, headers=headers) as response:
                 if response.status == 404:
-                    logger.warning("GitHub repository not found: %s", repo)
+                    logger.warning("GitHub repository not found: %s (guild %s)", repo, guild_id)
                     return
                 if response.status == 403:
-                    logger.warning("GitHub rate limit reached for %s", repo)
+                    logger.warning("GitHub rate limit reached for %s (guild %s)", repo, guild_id)
                     return
                 if response.status >= 400:
-                    logger.warning("GitHub API %s for %s", response.status, repo)
+                    logger.warning(
+                        "GitHub API %s for %s (guild %s)", response.status, repo, guild_id
+                    )
                     return
                 events = await response.json()
         except (aiohttp.ClientError, TimeoutError):
-            logger.warning("GitHub request failed for %s", repo, exc_info=True)
+            logger.warning("GitHub request failed for %s (guild %s)", repo, guild_id, exc_info=True)
             return
         if not isinstance(events, list):
+            logger.warning("GitHub returned a non-list payload for %s (guild %s)", repo, guild_id)
             return
+        logger.debug("GitHub repo=%s returned %d event(s)", repo, len(events))
 
         first_poll = not await self.seen.has_any(guild_id, repo)
+        if first_poll:
+            logger.debug(
+                "GitHub first poll for guild=%s repo=%s; priming seen state", guild_id, repo
+            )
         for event in reversed(events):
             event_id = event.get("id")
             if not event_id:
@@ -183,8 +193,20 @@ class GitHubCog(ModuleCog):
                 continue
             try:
                 await channel.send(embed=embed)
+                logger.info(
+                    "Posted GitHub event guild=%s repo=%s event=%s channel=%s",
+                    guild_id,
+                    repo,
+                    event_id,
+                    channel.id,
+                )
             except discord.HTTPException:
                 logger.warning(
-                    "Cannot post a GitHub event to channel %s", channel.id, exc_info=True
+                    "Cannot post a GitHub event guild=%s repo=%s event=%s channel=%s",
+                    guild_id,
+                    repo,
+                    event_id,
+                    channel.id,
+                    exc_info=True,
                 )
         await self.seen.prune(guild_id, repo)

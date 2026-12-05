@@ -219,6 +219,7 @@ class PanelCollector:
                 backoff = min(backoff * 2, 60)
 
     async def _connect(self) -> None:
+        logger.debug("Connecting to the SillyDev panel websocket")
         async with aiohttp.ClientSession() as session:
             credentials = await self._client.credentials(session)
             async with session.ws_connect(
@@ -229,8 +230,10 @@ class PanelCollector:
             ) as ws:
                 await ws.send_json({"event": "auth", "args": [credentials.token]})
                 await self._await_auth(ws)
+                logger.info("Panel websocket authenticated")
                 self._store.set_source("SillyDev panel websocket")
                 code = await self._pump(ws, session)
+                logger.debug("Panel websocket closed with code %s", code)
                 if code == 4409:
                     raise MonitorSuspended()
                 if code == 4410:

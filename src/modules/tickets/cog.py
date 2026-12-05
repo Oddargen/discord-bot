@@ -139,7 +139,13 @@ class TicketsCog(ModuleCog):
                 reason=f"Ticket opened by {interaction.user}",
             )
         except discord.HTTPException:
-            logger.warning("Cannot create a ticket channel in guild %s", guild.id, exc_info=True)
+            logger.warning(
+                "Cannot create a ticket channel guild=%s user=%s number=%s",
+                guild.id,
+                interaction.user.id,
+                number,
+                exc_info=True,
+            )
             await interaction.followup.send(
                 "Could not create the ticket channel. Check the bot permissions and the "
                 "category channel limit.",
@@ -150,6 +156,14 @@ class TicketsCog(ModuleCog):
         form_data = json.dumps(answers, ensure_ascii=False) if answers else None
         await self.repo.create(
             guild.id, channel.id, interaction.user.id, number, form_data=form_data
+        )
+        logger.info(
+            "Ticket opened guild=%s number=%s user=%s channel=%s answers=%d",
+            guild.id,
+            number,
+            interaction.user.id,
+            channel.id,
+            len(answers or []),
         )
         embed = embeds.info(
             f"Ticket #{number:04d}",
@@ -211,10 +225,21 @@ class TicketsCog(ModuleCog):
                 await log_channel.send(embed=log_embed, file=transcript_file)
             except discord.HTTPException:
                 logger.warning(
-                    "Cannot send the transcript of ticket %s", ticket.number, exc_info=True
+                    "Cannot send the transcript of ticket %s in guild %s",
+                    ticket.number,
+                    channel.guild.id,
+                    exc_info=True,
                 )
 
         await self.repo.close(channel.id, interaction.user.id)
+        logger.info(
+            "Ticket closed guild=%s number=%s user=%s channel=%s by=%s",
+            channel.guild.id,
+            ticket.number,
+            ticket.user_id,
+            channel.id,
+            interaction.user.id,
+        )
         with contextlib.suppress(discord.HTTPException):
             await channel.send("Ticket closed. This channel will be deleted in 5 seconds.")
         await interaction.followup.send("Ticket closed, HTML transcript sent.", ephemeral=True)
@@ -249,6 +274,13 @@ class TicketsCog(ModuleCog):
             )
             return
         await self.repo.claim(channel.id, interaction.user.id)
+        logger.info(
+            "Ticket claimed guild=%s number=%s channel=%s by=%s",
+            channel.guild.id,
+            ticket.number,
+            channel.id,
+            interaction.user.id,
+        )
         await interaction.response.send_message(f"Ticket claimed by {interaction.user.mention}.")
 
     @commands.Cog.listener()
@@ -256,6 +288,12 @@ class TicketsCog(ModuleCog):
         ticket = await self.repo.get_by_channel(channel.id)
         if ticket is not None and ticket.status == "open":
             await self.repo.close(channel.id)
+            logger.info(
+                "Ticket channel deleted, closing ticket guild=%s number=%s channel=%s",
+                channel.guild.id,
+                ticket.number,
+                channel.id,
+            )
 
     @ticket.command(name="panel", description="Post the ticket opening panel.")
     @app_commands.default_permissions(manage_guild=True)

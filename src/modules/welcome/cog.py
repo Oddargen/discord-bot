@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from io import BytesIO
 from typing import TYPE_CHECKING
 
@@ -337,7 +338,8 @@ class WelcomeCog(ModuleCog):
             count=guild.member_count or 0,
         )
         avatar = await self._avatar_bytes(member)
-        return await asyncio.to_thread(
+        started = time.monotonic()
+        data = await asyncio.to_thread(
             render_card,
             template=template,
             kind=kind,
@@ -348,6 +350,16 @@ class WelcomeCog(ModuleCog):
             message=text,
             avatar=avatar,
         )
+        logger.debug(
+            "Rendered %s card for guild=%s member=%s template=%s bytes=%d duration=%.0fms",
+            kind,
+            guild.id,
+            member.id,
+            template,
+            len(data),
+            (time.monotonic() - started) * 1000,
+        )
+        return data
 
     async def save_panel(
         self,
@@ -385,10 +397,16 @@ class WelcomeCog(ModuleCog):
 
     async def _send_message(self, member: discord.Member, config: object, kind: str) -> None:
         if not getattr(config, "enabled", False):
+            logger.debug("%s messages are disabled for guild %s", kind, member.guild.id)
             return
         channel = member.guild.get_channel(getattr(config, "channel_id", 0))
         if channel is None or not hasattr(channel, "send"):
-            logger.warning("%s channel is missing or not textual", kind)
+            logger.warning(
+                "%s channel %s is missing or not textual in guild %s",
+                kind,
+                getattr(config, "channel_id", 0),
+                member.guild.id,
+            )
             return
         text = render_template(
             getattr(config, "message", ""),
@@ -399,6 +417,7 @@ class WelcomeCog(ModuleCog):
         )
         try:
             avatar = await self._avatar_bytes(member)
+            started = time.monotonic()
             data = await asyncio.to_thread(
                 render_card,
                 template=getattr(config, "template", "aurora"),
@@ -418,14 +437,42 @@ class WelcomeCog(ModuleCog):
                 file=file,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
+            logger.info(
+                "Sent %s card guild=%s member=%s channel=%s template=%s bytes=%d duration=%.0fms",
+                kind,
+                member.guild.id,
+                member.id,
+                channel.id,
+                getattr(config, "template", "aurora"),
+                len(data),
+                (time.monotonic() - started) * 1000,
+            )
         except Exception:
             logger.warning(
-                "Could not send %s card in guild %s", kind, member.guild.id, exc_info=True
+                "Could not send %s card guild=%s member=%s channel=%s",
+                kind,
+                member.guild.id,
+                member.id,
+                channel.id,
+                exc_info=True,
             )
             try:
                 await channel.send(text, allowed_mentions=discord.AllowedMentions(users=True))
+                logger.info(
+                    "Sent %s text fallback guild=%s member=%s channel=%s",
+                    kind,
+                    member.guild.id,
+                    member.id,
+                    channel.id,
+                )
             except discord.HTTPException:
-                logger.warning("Could not send %s text in guild %s", kind, member.guild.id)
+                logger.warning(
+                    "Could not send %s text fallback guild=%s member=%s channel=%s",
+                    kind,
+                    member.guild.id,
+                    member.id,
+                    channel.id,
+                )
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:

@@ -37,6 +37,11 @@ def _auth_middleware(settings: Settings) -> Any:
         if expected and request.path != "/healthz":
             supplied = request.query.get("token") or request.headers.get("X-Monitor-Token")
             if supplied != expected:
+                logger.warning(
+                    "Monitor request rejected path=%s remote=%s",
+                    request.path,
+                    request.remote,
+                )
                 return web.Response(status=401, text="Unauthorized")
         return await handler(request)
 

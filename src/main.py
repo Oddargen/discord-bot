@@ -89,6 +89,19 @@ def main() -> int:
         return 2
 
     configure_logging(settings.log_level, settings.log_file, settings.log_webhook_url_value)
+    logger.info(
+        "Starting bot database=%s log_file=%s webhook=%s sync=%s guild_ids=%s",
+        settings.database_path,
+        settings.log_file or "disabled",
+        "enabled" if settings.log_webhook_url_value else "disabled",
+        settings.sync_commands,
+        settings.guild_ids or "global",
+    )
+    logger.info(
+        "Module filter enabled=%s disabled=%s",
+        settings.enabled_modules or "all",
+        settings.disabled_modules or "none",
+    )
 
     try:
         asyncio.run(run_bot(settings))

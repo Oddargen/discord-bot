@@ -163,6 +163,12 @@ class TempVoiceCog(ModuleCog):
             if isinstance(channel, discord.VoiceChannel):
                 try:
                     await member.move_to(channel, reason="Returning to temporary channel")
+                    logger.info(
+                        "Moved member %s back to temporary channel %s in guild %s",
+                        member.id,
+                        channel.id,
+                        guild.id,
+                    )
                 except discord.HTTPException:
                     logger.debug("Cannot move %s to their temp channel", member.id, exc_info=True)
                 return
@@ -199,14 +205,26 @@ class TempVoiceCog(ModuleCog):
             )
         except discord.HTTPException:
             logger.warning(
-                "Cannot create temporary voice channel in guild %s", guild.id, exc_info=True
+                "Cannot create temporary voice channel guild=%s member=%s hub=%s",
+                guild.id,
+                member.id,
+                hub.id,
+                exc_info=True,
             )
             return
         try:
             await member.move_to(channel, reason="Joined the temporary voice hub")
             await self.repo.create(channel.id, guild.id, member.id)
+            logger.info(
+                "Created temporary voice channel guild=%s channel=%s member=%s",
+                guild.id,
+                channel.id,
+                member.id,
+            )
         except discord.HTTPException:
-            logger.warning("Cannot move %s to their temporary channel", member.id, exc_info=True)
+            logger.warning(
+                "Cannot move %s to their temporary channel %s", member.id, channel.id, exc_info=True
+            )
             with contextlib.suppress(discord.HTTPException):
                 await channel.delete(reason="Temporary channel setup failed")
 
@@ -224,6 +242,9 @@ class TempVoiceCog(ModuleCog):
             return
         try:
             await current.delete(reason="Empty temporary voice channel")
+            logger.info(
+                "Deleted empty temporary voice channel %s in guild %s", channel.id, guild.id
+            )
         except discord.HTTPException:
             logger.debug("Cannot delete temporary channel %s", channel.id, exc_info=True)
         finally:

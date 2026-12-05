@@ -115,7 +115,7 @@ class ModerationCog(ModuleCog):
         warning_id: int | None = None,
         metadata: dict | None = None,
     ) -> Case:
-        return await self.repo.add_case(
+        case = await self.repo.add_case(
             guild.id,
             action,
             target_id,
@@ -124,6 +124,15 @@ class ModerationCog(ModuleCog):
             warning_id=warning_id,
             metadata=metadata,
         )
+        logger.info(
+            "Moderation case guild=%s case=%s action=%s target=%s moderator=%s",
+            guild.id,
+            case.case_number,
+            action,
+            target_id or "channel",
+            moderator.id,
+        )
+        return case
 
     @staticmethod
     def _case_label(case: Case) -> str:

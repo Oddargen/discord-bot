@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-166%20passed-3fb950" alt="Tests: 166 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-167%20passed-3fb950" alt="Tests: 167 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -193,6 +193,24 @@ Logging has three outputs:
 The webhook handler batches records and runs on a background thread, so a slow
 or rate-limited webhook never blocks the event loop. Webhook tokens are redacted
 from log messages and the status command only shows the webhook id.
+
+Useful lines to look for when troubleshooting:
+
+- `Command start /...` and `Command ok /... duration=...` for every slash command,
+  including the user, guild and channel IDs.
+- `Command rejected`, `Command missing bot permissions` and `Unhandled error in /...`
+  when a command fails, with the same context and a duration.
+- `Loaded module`, `Startup complete`, `Joined guild` and `Guilds:` during startup.
+- `Pollinations chat ok`, `AI chat done` and `AI tool` for AI requests and tools.
+- `Ticket opened`, `Ticket closed`, `Sent welcome card`, `Automod action` and
+  `Moderation case` for feature activity.
+- `Slow SQL read/write` above 100 ms and `SQLite transaction rolled back` for
+  database problems.
+
+Set `LOG_LEVEL=DEBUG` to add command options, component/modal custom IDs, GitHub
+poll cycles, stats snapshots, AI candidates and card render timings. Debug lines
+can be verbose, so keep `INFO` on the production server unless you are investigating
+a specific issue.
 
 ### Discord activity log
 

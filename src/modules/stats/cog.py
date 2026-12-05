@@ -58,6 +58,9 @@ class StatsCog(ModuleCog):
             self._invites[target.id] = {
                 invite.code: invite.uses or 0 for invite in invites if invite.code
             }
+            logger.debug(
+                "Loaded %d invite(s) for guild %s", len(self._invites[target.id]), target.id
+            )
 
     async def _attribute_invite(self, member: discord.Member) -> None:
         guild = member.guild
@@ -88,6 +91,13 @@ class StatsCog(ModuleCog):
                 best.inviter.id if best.inviter is not None else None,
                 best.code,
             )
+            logger.info(
+                "Invite attributed guild=%s member=%s inviter=%s code=%s",
+                guild.id,
+                member.id,
+                best.inviter.id if best.inviter is not None else "unknown",
+                best.code,
+            )
 
     @commands.Cog.listener()
     async def on_invite_create(self, invite: discord.Invite) -> None:
@@ -115,6 +125,7 @@ class StatsCog(ModuleCog):
                 continue
             try:
                 await channel.edit(name=name, reason="Member counter")
+                logger.debug("Updated stats channel %s to %s", channel.id, name)
             except discord.HTTPException:
                 logger.debug("Cannot rename stats channel %s", channel.id, exc_info=True)
 
@@ -132,6 +143,7 @@ class StatsCog(ModuleCog):
         await self.bot.wait_until_ready()
 
     async def _record_snapshots(self) -> None:
+        logger.debug("Recording stats snapshots for %d guild(s)", len(self.bot.guilds))
         for guild in self.bot.guilds:
             await self._record_guild(guild)
 
@@ -150,6 +162,7 @@ class StatsCog(ModuleCog):
                 roles=len(guild.roles),
                 boosts=guild.premium_subscription_count or 0,
             )
+            logger.debug("Recorded stats snapshot for guild %s", guild.id)
         except Exception:
             logger.warning("Cannot record stats snapshot for guild %s", guild.id, exc_info=True)
 

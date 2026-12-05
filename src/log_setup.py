@@ -20,6 +20,8 @@ from urllib import error, request
 LOG_FORMAT = "%(asctime)s %(levelname)-8s %(name)s: %(message)s"
 DATE_FORMAT = "%Y-%m-%d %H:%M:%S"
 
+logger = logging.getLogger(__name__)
+
 _WEBHOOK_URL_RE = re.compile(
     r"https://(?:canary\.|ptb\.)?discord(?:app)?\.com/api/webhooks/\d+/[\w-]+(?:[?#].*)?"
 )
@@ -235,6 +237,12 @@ def configure_logging(
     )
     logging.getLogger("discord").setLevel(logging.WARNING)
     logging.getLogger("discord.http").setLevel(logging.WARNING)
+    logger.info(
+        "Logging configured level=%s file=%s webhook=%s",
+        level,
+        log_file or "disabled",
+        "enabled" if _webhook_handler is not None else "disabled",
+    )
 
 
 def set_webhook_url(url: str | None) -> None:

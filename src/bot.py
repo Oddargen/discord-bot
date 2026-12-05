@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import time
 
 import discord
 from discord.ext import commands
@@ -54,10 +55,12 @@ class DiscordBot(commands.Bot):
         self.started_at = discord.utils.utcnow()
         self.available_modules: dict[str, ModuleInfo] = {}
         self.loaded_modules: dict[str, ModuleInfo] = {}
+        self._command_starts: dict[int, float] = {}
         self.tree.on_error = handle_app_command_error
 
     async def setup_hook(self) -> None:
         await self.db.connect()
+        logger.info("Database ready at %s", self.settings.database_path)
         await self._load_console_webhook()
 
         discovered = discover_modules()
@@ -67,12 +70,14 @@ class DiscordBot(commands.Bot):
             enabled=self.settings.enabled_modules,
             disabled=self.settings.disabled_modules,
         )
+        logger.info("Loading %d module(s) from %d available", len(selected), len(discovered))
         for info in selected:
             await self.load_module(info)
 
         skipped = sorted(set(self.available_modules) - {info.name for info in selected})
         if skipped:
             logger.info("Modules not loaded: %s", ", ".join(skipped))
+        logger.info("Startup complete with %d module(s)", len(self.loaded_modules))
 
         if self.settings.sync_commands:
             await self.sync_app_commands()
@@ -96,6 +101,7 @@ class DiscordBot(commands.Bot):
     async def load_module(self, info: ModuleInfo) -> None:
         if info.name in self.loaded_modules:
             return
+        logger.debug("Loading module %s from %s", info.name, info.extension)
         await self.load_extension(info.extension)
         self.loaded_modules[info.name] = info
         logger.info("Loaded module %s v%s", info.name, info.metadata.version)
@@ -147,9 +153,77 @@ class DiscordBot(commands.Bot):
             user.id if user else "unknown",
             len(self.guilds),
         )
+        logger.info(
+            "Guilds: %s",
+            ", ".join(f"{guild.name} ({guild.id})" for guild in self.guilds) or "none",
+        )
+
+    async def on_interaction(self, interaction: discord.Interaction) -> None:
+        context = self._interaction_context(interaction)
+        if interaction.type is discord.InteractionType.application_command:
+            name = (
+                interaction.command.qualified_name
+                if interaction.command is not None
+                else str((interaction.data or {}).get("name") or "unknown")
+            )
+            self._command_starts[interaction.id] = time.monotonic()
+            logger.info("Command start /%s %s", name, context)
+            options = (interaction.data or {}).get("options")
+            if options:
+                logger.debug("Command options /%s: %s", name, options)
+        elif interaction.type is discord.InteractionType.component:
+            logger.debug(
+                "Component interaction custom_id=%s %s",
+                (interaction.data or {}).get("custom_id"),
+                context,
+            )
+        elif interaction.type is discord.InteractionType.modal_submit:
+            logger.debug(
+                "Modal submit custom_id=%s %s",
+                (interaction.data or {}).get("custom_id"),
+                context,
+            )
+
+    async def on_app_command_completion(
+        self, interaction: discord.Interaction, command: discord.app_commands.Command
+    ) -> None:
+        started = self._command_starts.pop(interaction.id, None)
+        elapsed = f"{(time.monotonic() - started) * 1000:.0f}ms" if started else "unknown"
+        logger.info(
+            "Command ok /%s duration=%s %s",
+            command.qualified_name,
+            elapsed,
+            self._interaction_context(interaction),
+        )
+
+    async def on_guild_join(self, guild: discord.Guild) -> None:
+        logger.info(
+            "Joined guild %s (%s) with %d member(s)",
+            guild.name,
+            guild.id,
+            guild.member_count or 0,
+        )
+
+    async def on_guild_remove(self, guild: discord.Guild) -> None:
+        logger.info("Removed from guild %s (%s)", guild.name, guild.id)
+
+    @staticmethod
+    def _interaction_context(interaction: discord.Interaction) -> str:
+        guild = interaction.guild
+        channel = interaction.channel
+        return (
+            f"user={interaction.user} ({interaction.user.id}) "
+            f"guild={guild.id if guild else 'dm'} "
+            f"channel={channel.id if channel else 'none'}"
+        )
 
     async def on_error(self, event_method: str, /, *args: object, **kwargs: object) -> None:
-        logger.error("Unhandled error in event %s", event_method, exc_info=True)
+        logger.error(
+            "Unhandled error in event %s (%d arg(s))",
+            event_method,
+            len(args),
+            exc_info=True,
+        )
 
     async def close(self) -> None:
         try:

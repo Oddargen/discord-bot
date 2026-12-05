@@ -202,10 +202,23 @@ class CustomCog(ModuleCog):
             if name:
                 command = await self.repo.get_command(message.guild.id, name[0].lower())
                 if command is not None:
+                    logger.info(
+                        "Custom command matched guild=%s user=%s name=%s",
+                        message.guild.id,
+                        message.author.id,
+                        name[0].lower(),
+                    )
                     await self._reply(message, command.response)
                     return
         for rule in await self.repo.list_autoresponders(message.guild.id):
             if rule.enabled and matches(rule.match_type, rule.trigger, content):
+                logger.info(
+                    "Autoresponder matched guild=%s user=%s rule=%s match=%s",
+                    message.guild.id,
+                    message.author.id,
+                    rule.id,
+                    rule.match_type,
+                )
                 await self._reply(message, rule.response)
                 return
 
@@ -225,4 +238,10 @@ class CustomCog(ModuleCog):
                 allowed_mentions=discord.AllowedMentions.none(),
             )
         except discord.HTTPException:
-            logger.debug("Cannot send custom response in %s", message.channel.id, exc_info=True)
+            logger.warning(
+                "Cannot send custom response guild=%s channel=%s user=%s",
+                message.guild.id if message.guild else "dm",
+                message.channel.id,
+                message.author.id,
+                exc_info=True,
+            )

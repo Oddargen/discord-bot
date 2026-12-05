@@ -262,6 +262,16 @@ class AIChatProcessor:
         messages = context_budget(messages)
 
         model = await self.client.model_for(guild.id, model_override)
+        started = time.monotonic()
+        logger.info(
+            "AI chat start guild=%s channel=%s user=%s chars=%d model=%s tools=%s",
+            guild.id,
+            channel.id,
+            user.id,
+            len(user_text),
+            model,
+            self.settings.ai_chat_tools,
+        )
         editor = None
         if self.settings.ai_chat_streaming:
             editor = StreamEditor(channel)
@@ -284,12 +294,31 @@ class AIChatProcessor:
             )
 
         if result.error:
-            logger.warning("AI chat failed: %s", result.error)
+            logger.warning(
+                "AI chat failed guild=%s channel=%s user=%s model=%s error=%s duration=%.0fms",
+                guild.id,
+                channel.id,
+                user.id,
+                model,
+                result.error,
+                (time.monotonic() - started) * 1000,
+            )
             error_text = "The AI is unavailable right now. Try again in a moment."
             if editor is None or not await editor.finish(error_text, []):
                 await self.send_chunks(channel, error_text)
             return
 
+        logger.info(
+            "AI chat done guild=%s channel=%s user=%s model=%s chars=%d tool_calls=%d "
+            "duration=%.0fms",
+            guild.id,
+            channel.id,
+            user.id,
+            result.model or model,
+            len(result.content),
+            len(result.tool_calls),
+            (time.monotonic() - started) * 1000,
+        )
         attachments = attachments_from_results(tool_results)
         if editor is not None:
             finalized = await editor.finish(result.content, attachments)
@@ -376,8 +405,9 @@ class AIChatProcessor:
             for call in result.tool_calls:
                 function = call.get("function") or {}
                 arguments = parse_arguments(function.get("arguments"))
+                name = str(function.get("name") or "")
                 output = await execute_tool(
-                    str(function.get("name") or ""),
+                    name,
                     arguments,
                     guild=guild,
                     channel=channel,
@@ -385,6 +415,15 @@ class AIChatProcessor:
                     bot=self.bot,
                     user=user,
                     processor=self,
+                )
+                logger.info(
+                    "AI tool guild=%s channel=%s user=%s name=%s keys=%s output_chars=%d",
+                    getattr(guild, "id", "unknown"),
+                    getattr(channel, "id", "unknown"),
+                    getattr(user, "id", "unknown"),
+                    name,
+                    sorted(arguments),
+                    len(output),
                 )
                 results.append(output)
                 messages.append(

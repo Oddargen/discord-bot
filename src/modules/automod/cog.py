@@ -44,9 +44,15 @@ class AutomodCog(ModuleCog):
 
     async def _log(self, guild: discord.Guild, config: AutomodConfig, embed: discord.Embed) -> None:
         if config.log_channel_id is None:
+            logger.debug("Automod log channel is not configured for guild %s", guild.id)
             return
         channel = guild.get_channel(config.log_channel_id)
         if not isinstance(channel, discord.TextChannel):
+            logger.warning(
+                "Automod log channel %s is missing or not textual in guild %s",
+                config.log_channel_id,
+                guild.id,
+            )
             return
         try:
             await channel.send(embed=embed)
@@ -100,11 +106,21 @@ class AutomodCog(ModuleCog):
         if not violations:
             return
         self.spam.reset(message.guild.id, message.author.id)
+        reason = ", ".join(dict.fromkeys(violations))
+        logger.info(
+            "Automod action guild=%s channel=%s user=%s reason=%s message=%s",
+            message.guild.id,
+            message.channel.id,
+            message.author.id,
+            reason,
+            message.id,
+        )
         try:
             await message.delete()
         except discord.HTTPException:
-            logger.warning("Cannot delete automod message %s", message.id, exc_info=True)
-        reason = ", ".join(dict.fromkeys(violations))
+            logger.warning(
+                "Cannot delete automod message %s in channel %s", message.id, message.channel.id
+            )
         embed = embeds.warning(
             "Automod action",
             f"{message.author.mention} in {message.channel.mention}: **{reason}**",
@@ -138,6 +154,12 @@ class AutomodCog(ModuleCog):
         )
         embed.add_field(name="Account age", value=f"{age.days} day(s)")
         embed.add_field(name="Members", value=str(member.guild.member_count or "?"))
+        logger.info(
+            "Raid watch guild=%s user=%s account_age_days=%d",
+            member.guild.id,
+            member.id,
+            age.days,
+        )
         await self._log(member.guild, config, embed)
 
     @automod.command(name="status", description="Show automod settings.")
