@@ -6,7 +6,7 @@ from io import BytesIO
 
 from PIL import Image
 
-from modules.welcome.card import TEMPLATES, render_card
+from modules.welcome.card import TEMPLATES, _clean_message, render_card
 from modules.welcome.cog import WelcomeCog
 from modules.welcome.repository import WelcomeConfig
 from modules.welcome.views import WelcomePanelView
@@ -125,3 +125,8 @@ async def test_render_failure_falls_back_to_text(monkeypatch) -> None:
     await cog._send_message(member, config, "welcome")
     assert channel.sent[0]["content"] == "Welcome @Alice!"
     assert "file" not in channel.sent[0]
+
+
+def test_raw_discord_mentions_are_cleaned_for_cards() -> None:
+    assert _clean_message("Welcome <@1123534156626939945>!", "Yerminator") == "Welcome @Yerminator!"
+    assert _clean_message("Ping <@&42> in <#7>", "Yerminator") == "Ping @role in #channel"
