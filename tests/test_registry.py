@@ -9,6 +9,7 @@ from registry import ModuleInfo, ModuleMetadata, discover_modules, select_module
 
 EXPECTED_MODULES = {
     "admin",
+    "ai_chat",
     "config",
     "custom",
     "extras",

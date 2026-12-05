@@ -67,6 +67,25 @@ class Settings(BaseSettings):
     monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
     github_token: SecretStr | None = Field(default=None, validation_alias="GITHUB_TOKEN")
 
+    pollinations_api_key: SecretStr | None = Field(
+        default=None, validation_alias="POLLINATIONS_API_KEY"
+    )
+    pollinations_api_url: str = Field(
+        default="https://gen.pollinations.ai/v1", validation_alias="POLLINATIONS_API_URL"
+    )
+    pollinations_model: str = Field(default="openai", validation_alias="POLLINATIONS_MODEL")
+    pollinations_embedding_model: str = Field(
+        default="openai/text-embedding-3-small",
+        validation_alias="POLLINATIONS_EMBEDDING_MODEL",
+    )
+    ai_chat_enabled: bool = Field(default=True, validation_alias="AI_CHAT_ENABLED")
+    ai_chat_max_history: int = Field(default=15, validation_alias="AI_CHAT_MAX_HISTORY")
+    ai_chat_semantic_memory: bool = Field(default=True, validation_alias="AI_CHAT_SEMANTIC_MEMORY")
+    ai_chat_extract_facts: bool = Field(default=True, validation_alias="AI_CHAT_EXTRACT_FACTS")
+    ai_chat_tools: bool = Field(default=True, validation_alias="AI_CHAT_TOOLS")
+    ai_chat_timeout: float = Field(default=60.0, validation_alias="AI_CHAT_TIMEOUT")
+    ai_chat_temperature: float = Field(default=0.7, validation_alias="AI_CHAT_TEMPERATURE")
+
     @field_validator("guild_ids", "owner_ids", mode="before")
     @classmethod
     def _parse_ids(cls, value: Any) -> list[int]:
@@ -96,6 +115,7 @@ class Settings(BaseSettings):
         "monitor_token",
         "monitor_public_url",
         "github_token",
+        "pollinations_api_key",
         mode="before",
     )
     @classmethod
@@ -118,6 +138,27 @@ class Settings(BaseSettings):
             raise ValueError("MONITOR_HISTORY must be at least 10 samples")
         return value
 
+    @field_validator("ai_chat_max_history")
+    @classmethod
+    def _positive_ai_history(cls, value: int) -> int:
+        if value < 1:
+            raise ValueError("AI_CHAT_MAX_HISTORY must be at least 1")
+        return value
+
+    @field_validator("ai_chat_timeout")
+    @classmethod
+    def _positive_ai_timeout(cls, value: float) -> float:
+        if value < 5:
+            raise ValueError("AI_CHAT_TIMEOUT must be at least 5 seconds")
+        return value
+
+    @field_validator("ai_chat_temperature")
+    @classmethod
+    def _valid_ai_temperature(cls, value: float) -> float:
+        if not 0 <= value <= 2:
+            raise ValueError("AI_CHAT_TEMPERATURE must be between 0 and 2")
+        return value
+
     @property
     def token_value(self) -> str:
         return self.token.get_secret_value()
@@ -133,3 +174,7 @@ class Settings(BaseSettings):
     @property
     def github_token_value(self) -> str | None:
         return self.github_token.get_secret_value() if self.github_token else None
+
+    @property
+    def pollinations_key_value(self) -> str | None:
+        return self.pollinations_api_key.get_secret_value() if self.pollinations_api_key else None

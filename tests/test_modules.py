@@ -12,6 +12,7 @@ from errors import ModuleError
 
 EXPECTED_TOP_LEVEL = {
     "about",
+    "ai",
     "autorole",
     "ban",
     "clearwarnings",
@@ -66,6 +67,7 @@ def command_names(bot: DiscordBot) -> set[str]:
 async def test_all_modules_load(bot: DiscordBot) -> None:
     assert set(bot.loaded_modules) == {
         "admin",
+        "ai_chat",
         "config",
         "custom",
         "extras",
@@ -98,6 +100,10 @@ async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
         child.name for child in groups["customcommand"].commands
     }
     assert {"add", "remove", "list"} <= {child.name for child in groups["autoresponder"].commands}
+    ai = groups["ai"]
+    assert {"channel", "model", "persona", "status", "reset", "tools", "memory"} <= {
+        child.name for child in ai.commands
+    }
 
 
 async def test_intents_do_not_require_members_by_default(bot: DiscordBot) -> None:
@@ -128,6 +134,10 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "custom_commands",
         "autoresponders",
         "ticket_form_questions",
+        "ai_chat_channels",
+        "ai_chat_turns",
+        "ai_chat_facts",
+        "ai_chat_embeddings",
     } <= tables
 
 

@@ -1,0 +1,55 @@
+"""Database schema owned by the AI chat module."""
+
+from __future__ import annotations
+
+from database import Migration
+
+MIGRATIONS = [
+    Migration(
+        version=1,
+        statements="""
+        CREATE TABLE IF NOT EXISTS ai_chat_channels (
+            guild_id INTEGER NOT NULL,
+            channel_id INTEGER NOT NULL,
+            mode TEXT NOT NULL CHECK (mode IN ('normal', 'thread')),
+            PRIMARY KEY (guild_id, channel_id)
+        );
+
+        CREATE TABLE IF NOT EXISTS ai_chat_turns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            turn_id TEXT NOT NULL UNIQUE,
+            guild_id INTEGER NOT NULL,
+            channel_id INTEGER NOT NULL,
+            thread_id INTEGER,
+            scope_key TEXT NOT NULL,
+            user_id INTEGER NOT NULL,
+            user_name TEXT NOT NULL,
+            user_content TEXT NOT NULL,
+            assistant_content TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_chat_turns_scope
+            ON ai_chat_turns (guild_id, scope_key, id);
+
+        CREATE TABLE IF NOT EXISTS ai_chat_facts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            fact TEXT NOT NULL,
+            source_turn_id TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (guild_id, user_id, fact)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_chat_facts_user
+            ON ai_chat_facts (guild_id, user_id, id);
+
+        CREATE TABLE IF NOT EXISTS ai_chat_embeddings (
+            turn_id TEXT PRIMARY KEY,
+            model TEXT NOT NULL,
+            vector TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (turn_id) REFERENCES ai_chat_turns (turn_id) ON DELETE CASCADE
+        );
+        """,
+    ),
+]

@@ -45,6 +45,7 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
+| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai reset` `/ai tools` `/ai memory list\|clear\|forget` | Pollinations chat with normal/thread channels, long memory, facts, semantic search and tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
 | `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
 | `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
@@ -187,6 +188,36 @@ Set `MONITOR_TOKEN` to require `?token=<value>` on every URL except
 | `MONITOR_CPU_LIMIT` | `25` | CPU limit drawn on the chart |
 
 Never commit `SILLYDEV_API_KEY`; keep it in `.env` or the panel's environment.
+
+## AI chat
+
+Enable a channel with `/ai channel normal` (reply in the channel) or
+`/ai channel thread` (one thread per mention). Members then mention the bot.
+`/ai persona` sets the server prompt, `/ai model` overrides the model,
+`/ai status` shows the active configuration and `/ai reset` clears the current
+conversation. The module keeps recent turns and extracted user facts in SQLite;
+with `POLLINATIONS_API_KEY` it also stores embeddings for semantic retrieval.
+`/ai memory list` shows recent turns and `/ai memory forget <id>` deletes one.
+
+The tools available to the model are `safe_eval_math`, `discord_search`
+(members, channels, roles, threads and channel history) and `render_visual`
+(line, bar, pie and table PNGs).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `POLLINATIONS_API_KEY` | empty | Key for the keyed Pollinations API; enables catalogue, tools and embeddings |
+| `POLLINATIONS_API_URL` | `https://gen.pollinations.ai/v1` | OpenAI-compatible base URL |
+| `POLLINATIONS_MODEL` | `openai` | Fallback model |
+| `POLLINATIONS_EMBEDDING_MODEL` | `openai/text-embedding-3-small` | Embedding model |
+| `AI_CHAT_ENABLED` | `true` | Enable the module |
+| `AI_CHAT_MAX_HISTORY` | `15` | Recent turns in the prompt |
+| `AI_CHAT_SEMANTIC_MEMORY` | `true` | Use embeddings when a key exists |
+| `AI_CHAT_EXTRACT_FACTS` | `true` | Extract durable user facts |
+| `AI_CHAT_TOOLS` | `true` | Offer native tools |
+| `AI_CHAT_TIMEOUT` | `60` | Pollinations request timeout |
+| `AI_CHAT_TEMPERATURE` | `0.7` | Sampling temperature |
+
+Never commit `POLLINATIONS_API_KEY`; keep it in `.env` or the panel's environment.
 
 
 ## Server settings
