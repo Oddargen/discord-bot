@@ -108,6 +108,10 @@ async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
     }
     cases = groups["case"]
     assert {"view", "history", "reason"} <= {child.name for child in cases.commands}
+    logs = groups["logs"]
+    assert {"channel", "disable", "status", "webhook"} <= {child.name for child in logs.commands}
+    webhook = next(child for child in logs.commands if child.name == "webhook")
+    assert {"set", "disable", "status", "test"} <= {child.name for child in webhook.commands}
     welcome = groups["welcome"]
     assert {"setup", "set", "disable", "show", "leave", "boost", "panel"} <= {
         child.name for child in welcome.commands

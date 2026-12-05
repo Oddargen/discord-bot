@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-157%20passed-3fb950" alt="Tests: 157 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-166%20passed-3fb950" alt="Tests: 166 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -50,7 +50,7 @@ know anything about features, so adding one never means editing the core.
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
 | `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 16 tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
-| `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, bulk deletes, members, roles, channels, threads and voice |
+| `logs` | `/logs channel` `/logs disable` `/logs status` `/logs webhook set\|disable\|status\|test` | Private activity log plus optional console webhook (owner only) |
 | `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` `/stats invites` `/stats topinvites` `/stats voice` | Server, member and channel information, growth charts, invite attribution and live voice activity |
 | `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
 | `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
@@ -171,13 +171,37 @@ All settings are read from environment variables, or from `.env` in the working 
 | `OWNER_IDS` | empty | Extra user IDs allowed to run owner-only commands |
 | `DATABASE_PATH` | `data/bot.db` | SQLite file, created with its parent directory |
 | `LOG_LEVEL` | `INFO` | `CRITICAL`, `ERROR`, `WARNING`, `INFO` or `DEBUG` |
-| `LOG_FILE` | empty | Optional rotating log file |
+| `LOG_FILE` | `logs/bot.log` | Rotating log file; set empty to disable |
+| `LOG_WEBHOOK_URL` | empty | Discord webhook that receives console logs |
 | `ENABLED_MODULES` | empty | Allowlist; empty enables every module that is enabled by default |
 | `DISABLED_MODULES` | empty | Denylist; always wins over the allowlist |
 | `BOT_ACTIVITY` | empty | Custom status text |
 | `SYNC_COMMANDS` | `true` | Synchronise slash commands on startup |
 
 `ENABLED_MODULES` and `DISABLED_MODULES` accept names separated by commas or semicolons.
+
+### Bot logs
+
+Logging has three outputs:
+
+- **Console** — always on, using `LOG_LEVEL`.
+- **File** — `logs/bot.log` by default, rotating at 5 MB with three backups.
+- **Discord webhook** — optional. Set `LOG_WEBHOOK_URL` at startup, or run
+  `/logs webhook set` as the bot owner and paste the webhook URL into the modal.
+  `/logs webhook status`, `/logs webhook test` and `/logs webhook disable` manage it.
+
+The webhook handler batches records and runs on a background thread, so a slow
+or rate-limited webhook never blocks the event loop. Webhook tokens are redacted
+from log messages and the status command only shows the webhook id.
+
+### Discord activity log
+
+The `logs` module sends server events to the channel set with `/logs channel`.
+It covers message edits/deletes and bulk deletes, joins/leaves, nicknames, roles,
+timeouts, bans/unbans with audit-log moderator and reason, channel/thread/role
+changes, voice joins/moves/mute states, server updates, invites, emojis, stickers,
+scheduled events, webhook changes, and selected audit-log actions. The activity
+log channel is excluded from its own message and channel events.
 
 
 ## Monitoring

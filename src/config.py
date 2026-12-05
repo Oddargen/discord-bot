@@ -47,7 +47,8 @@ class Settings(BaseSettings):
     )
     database_path: Path = Field(default=Path("data/bot.db"), validation_alias="DATABASE_PATH")
     log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
-    log_file: Path | None = Field(default=None, validation_alias="LOG_FILE")
+    log_file: Path | None = Field(default=Path("logs/bot.log"), validation_alias="LOG_FILE")
+    log_webhook_url: SecretStr | None = Field(default=None, validation_alias="LOG_WEBHOOK_URL")
     bot_activity: str | None = Field(default=None, validation_alias="BOT_ACTIVITY")
     sync_commands: bool = Field(default=True, validation_alias="SYNC_COMMANDS")
 
@@ -115,6 +116,7 @@ class Settings(BaseSettings):
 
     @field_validator(
         "log_file",
+        "log_webhook_url",
         "bot_activity",
         "sillydev_api_key",
         "sillydev_server",
@@ -177,6 +179,10 @@ class Settings(BaseSettings):
     @property
     def token_value(self) -> str:
         return self.token.get_secret_value()
+
+    @property
+    def log_webhook_url_value(self) -> str | None:
+        return self.log_webhook_url.get_secret_value() if self.log_webhook_url else None
 
     @property
     def sillydev_key_value(self) -> str | None:

@@ -88,7 +88,7 @@ def main() -> int:
         print(exc, file=sys.stderr)
         return 2
 
-    configure_logging(settings.log_level, settings.log_file)
+    configure_logging(settings.log_level, settings.log_file, settings.log_webhook_url_value)
 
     try:
         asyncio.run(run_bot(settings))

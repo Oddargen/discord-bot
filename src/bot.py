@@ -10,7 +10,14 @@ from discord.ext import commands
 from config import Settings
 from database import Database
 from errors import ModuleError
+from guild_settings import GuildSettings
 from handlers import handle_app_command_error
+from log_setup import (
+    CONSOLE_WEBHOOK_KEY,
+    GLOBAL_SETTINGS_GUILD_ID,
+    set_webhook_url,
+    validate_webhook_url,
+)
 from registry import ModuleInfo, discover_modules, select_modules
 
 logger = logging.getLogger(__name__)
@@ -51,6 +58,7 @@ class DiscordBot(commands.Bot):
 
     async def setup_hook(self) -> None:
         await self.db.connect()
+        await self._load_console_webhook()
 
         discovered = discover_modules()
         self.available_modules = {info.name: info for info in discovered}
@@ -68,6 +76,22 @@ class DiscordBot(commands.Bot):
 
         if self.settings.sync_commands:
             await self.sync_app_commands()
+
+    async def _load_console_webhook(self) -> None:
+        settings = GuildSettings(self.db)
+        await settings.ensure_schema()
+        stored = await settings.get(GLOBAL_SETTINGS_GUILD_ID, CONSOLE_WEBHOOK_KEY)
+        if stored is None:
+            return
+        if not validate_webhook_url(stored):
+            logger.warning("Stored console webhook URL is invalid; ignoring it")
+            return
+        try:
+            set_webhook_url(stored)
+        except ValueError:
+            logger.warning("Could not enable the stored console webhook", exc_info=True)
+            return
+        logger.info("Console log webhook loaded from the database")
 
     async def load_module(self, info: ModuleInfo) -> None:
         if info.name in self.loaded_modules:

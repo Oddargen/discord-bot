@@ -17,6 +17,8 @@ def test_defaults() -> None:
     assert settings.token_value == "abc"
     assert settings.guild_ids == []
     assert settings.log_level == "INFO"
+    assert settings.log_file is not None and settings.log_file.name == "bot.log"
+    assert settings.log_webhook_url_value is None
     assert settings.sync_commands is True
     assert settings.database_path.name == "bot.db"
     assert settings.monitor_enabled is True
@@ -27,9 +29,12 @@ def test_defaults() -> None:
 
 
 def test_empty_optional_secrets_become_none() -> None:
-    settings = make_settings(DISCORD_TOKEN="abc", SILLYDEV_API_KEY="", MONITOR_TOKEN="")
+    settings = make_settings(
+        DISCORD_TOKEN="abc", SILLYDEV_API_KEY="", MONITOR_TOKEN="", LOG_WEBHOOK_URL=""
+    )
     assert settings.sillydev_key_value is None
     assert settings.monitor_token_value is None
+    assert settings.log_webhook_url_value is None
 
 
 def test_csv_ids_and_modules() -> None:
