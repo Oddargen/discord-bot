@@ -7,6 +7,7 @@ from io import BytesIO
 from PIL import Image
 
 from modules.welcome.card import TEMPLATES, render_card
+from modules.welcome.views import WelcomePanelView
 
 
 def test_each_template_renders_a_900x300_png() -> None:
@@ -38,3 +39,24 @@ def test_unknown_template_and_long_text_do_not_crash() -> None:
         avatar=b"not an image",
     )
     assert data.startswith(b"\x89PNG")
+
+
+class _Guild:
+    id = 1
+    member_count = 42
+
+
+def test_panel_builds_with_saved_template_and_channel() -> None:
+    panel = WelcomePanelView(
+        None,  # type: ignore[arg-type]
+        _Guild(),  # type: ignore[arg-type]
+        99,
+        {"welcome": "hello", "leave": "bye", "boost": "thanks"},
+        template="neon",
+        channel_id=123,
+        message="hello",
+        enabled=True,
+    )
+    assert panel.template == "neon"
+    assert panel.channel_id == 123
+    assert "Neon" in panel.build_embed().fields[1].value

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import TYPE_CHECKING
 
@@ -11,7 +12,9 @@ from discord.ext import commands
 
 from cog import ModuleCog
 from errors import UserError
+from modules.welcome.card import TEMPLATES, render_card
 from modules.welcome.repository import WelcomeRepository
+from modules.welcome.views import WelcomePanelView
 from ui import embeds
 from utils.text import render_template
 
@@ -24,6 +27,11 @@ DEFAULT_MESSAGE = "Welcome {member} to **{guild}**! We are now **{count}** membe
 DEFAULT_LEAVE_MESSAGE = "{member} left **{guild}**. We are now **{count}** members."
 DEFAULT_BOOST_MESSAGE = "Thanks {member} for boosting **{guild}**!"
 PLACEHOLDERS = "`{member}`, `{user}`, `{guild}`, `{count}`"
+DEFAULT_MESSAGES = {
+    "welcome": DEFAULT_MESSAGE,
+    "leave": DEFAULT_LEAVE_MESSAGE,
+    "boost": DEFAULT_BOOST_MESSAGE,
+}
 
 
 class WelcomeCog(ModuleCog):
@@ -115,6 +123,25 @@ class WelcomeCog(ModuleCog):
             ),
             ephemeral=True,
         )
+
+    @welcome.command(name="panel", description="Open the welcome card editor.")
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def panel(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        config = await self.repo.get(interaction.guild.id)
+        view = WelcomePanelView(
+            self,
+            interaction.guild,
+            interaction.user.id,
+            DEFAULT_MESSAGES,
+            template=config.template if config is not None else "aurora",
+            channel_id=config.channel_id if config is not None else None,
+            message=config.message if config is not None else DEFAULT_MESSAGE,
+            enabled=config.enabled if config is not None else False,
+        )
+        await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=True)
 
     @leave.command(name="set", description="Sets the leave channel and message.")
     @app_commands.describe(
@@ -225,6 +252,65 @@ class WelcomeCog(ModuleCog):
             ),
             ephemeral=True,
         )
+
+    async def _avatar_bytes(self, member: discord.abc.User) -> bytes | None:
+        try:
+            return await member.display_avatar.replace(size=256, format="png").read()
+        except (discord.HTTPException, OSError):
+            logger.debug("Could not read avatar for %s", member.id, exc_info=True)
+            return None
+
+    async def render_preview(
+        self,
+        guild: discord.Guild,
+        member: discord.abc.User,
+        kind: str,
+        template: str,
+        message: str,
+    ) -> bytes:
+        text = render_template(
+            message,
+            member=member.mention,
+            user=member.name,
+            guild=guild.name,
+            count=guild.member_count or 0,
+        )
+        avatar = await self._avatar_bytes(member)
+        return await asyncio.to_thread(
+            render_card,
+            template=template,
+            kind=kind,
+            member_name=getattr(member, "display_name", member.name),
+            member_tag=member.name,
+            guild_name=guild.name,
+            member_count=guild.member_count or 0,
+            message=text,
+            avatar=avatar,
+        )
+
+    async def save_panel(
+        self,
+        guild_id: int,
+        kind: str,
+        channel_id: int,
+        message: str,
+        template: str,
+    ) -> None:
+        if template not in TEMPLATES:
+            template = "aurora"
+        if kind == "leave":
+            await self.repo.set_leave(guild_id, channel_id, message, template)
+        elif kind == "boost":
+            await self.repo.set_boost(guild_id, channel_id, message, template)
+        else:
+            await self.repo.set(guild_id, channel_id, message, template)
+
+    async def disable_panel(self, guild_id: int, kind: str) -> bool:
+        if kind == "leave":
+            return await self.repo.disable_leave(guild_id)
+        if kind == "boost":
+            return await self.repo.disable_boost(guild_id)
+        return await self.repo.disable(guild_id)
 
     @staticmethod
     def _render(message: str, interaction: discord.Interaction) -> str:
