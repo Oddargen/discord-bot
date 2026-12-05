@@ -101,9 +101,17 @@ async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
     }
     assert {"add", "remove", "list"} <= {child.name for child in groups["autoresponder"].commands}
     ai = groups["ai"]
-    assert {"channel", "model", "persona", "status", "reset", "tools", "memory"} <= {
-        child.name for child in ai.commands
-    }
+    assert {
+        "channel",
+        "model",
+        "persona",
+        "status",
+        "summary",
+        "reset",
+        "tools",
+        "memory",
+        "knowledge",
+    } <= {child.name for child in ai.commands}
 
 
 async def test_intents_do_not_require_members_by_default(bot: DiscordBot) -> None:
@@ -138,6 +146,8 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "ai_chat_turns",
         "ai_chat_facts",
         "ai_chat_embeddings",
+        "ai_chat_summaries",
+        "ai_chat_knowledge",
     } <= tables
 
 

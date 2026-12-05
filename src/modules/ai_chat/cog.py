@@ -14,7 +14,7 @@ from guild_settings import GuildSettings
 from modules.ai_chat.client import PollinationsClient
 from modules.ai_chat.memory import MemoryStore, make_scope_key
 from modules.ai_chat.processor import AIChatProcessor
-from modules.ai_chat.tools import TOOL_DEFINITIONS
+from modules.ai_chat.tools import enabled_tool_definitions
 from ui import embeds
 from utils.text import truncate
 
@@ -30,6 +30,9 @@ class AIChatCog(ModuleCog):
     ai = app_commands.Group(name="ai", description="Configure and use the AI chat.")
     memory = app_commands.Group(
         name="memory", description="Manage AI conversation memory.", parent=ai
+    )
+    knowledge = app_commands.Group(
+        name="knowledge", description="Manage the server knowledge base.", parent=ai
     )
 
     def __init__(self, bot: DiscordBot) -> None:
@@ -48,6 +51,15 @@ class AIChatCog(ModuleCog):
         if isinstance(channel, discord.Thread):
             return channel.parent
         return channel if isinstance(channel, discord.TextChannel) else None
+
+    def _scope(self, interaction: discord.Interaction) -> str:
+        target = self._target_channel(interaction)
+        return make_scope_key(
+            thread_id=interaction.channel.id
+            if isinstance(interaction.channel, discord.Thread)
+            else None,
+            channel_id=target.id if target else None,
+        )
 
     @ai.command(name="channel", description="Enable or disable AI chat in a channel.")
     @app_commands.describe(action="normal, thread, off or list", channel="Target channel")
@@ -164,17 +176,36 @@ class AIChatCog(ModuleCog):
             channel_id=target.id if target else None,
         )
         count = await self.memory_store.count_turns(scope)
+        knowledge_count = await self.memory_store.count_knowledge(interaction.guild.id)
+        summary = await self.memory_store.latest_summary(interaction.guild.id, scope)
         override = await self.settings.get(interaction.guild.id, "ai_chat_model")
         model = await self.client.model_for(interaction.guild.id, override)
+        tools = enabled_tool_definitions(self.bot.settings) if self.client.has_key else []
         lines = [
             f"Channel mode: **{mode or 'off'}**",
             f"Model: `{model}`",
             f"Memory turns here: **{count}**",
+            f"Summary: **{'yes' if summary else 'no'}**",
+            f"Knowledge entries: **{knowledge_count}**",
             f"Semantic memory: **{'on' if self.client.has_key else 'off (no key)'}**",
-            f"Tools: **{len(TOOL_DEFINITIONS) if self.client.has_key else 0}**",
+            f"Tools: **{len(tools)}**",
+            f"Streaming: **{'on' if self.bot.settings.ai_chat_streaming else 'off'}**",
         ]
         await interaction.response.send_message(
             embed=embeds.info("AI status", "\n".join(lines)), ephemeral=True
+        )
+
+    @ai.command(name="summary", description="Summarize this conversation and save it.")
+    async def summary_command(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        await interaction.response.defer(ephemeral=True)
+        summary = await self.processor.summarize(self._scope(interaction), interaction.guild.id, 30)
+        if summary is None:
+            await interaction.followup.send("No conversation to summarize.", ephemeral=True)
+            return
+        await interaction.followup.send(
+            embed=embeds.info("AI summary", truncate(summary, 1800)), ephemeral=True
         )
 
     async def _clear_current(self, interaction: discord.Interaction) -> None:
@@ -202,7 +233,7 @@ class AIChatCog(ModuleCog):
     async def tools_command(self, interaction: discord.Interaction) -> None:
         lines = [
             f"`{item['function']['name']}` — {item['function']['description']}"
-            for item in TOOL_DEFINITIONS
+            for item in enabled_tool_definitions(self.bot.settings)
         ]
         await interaction.response.send_message(
             embed=embeds.info("AI tools", "\n".join(lines)), ephemeral=True
@@ -246,6 +277,47 @@ class AIChatCog(ModuleCog):
     async def memory_clear(self, interaction: discord.Interaction) -> None:
         await self._clear_current(interaction)
 
+    @memory.command(name="facts", description="List facts remembered about a user.")
+    @app_commands.describe(user="User to inspect; defaults to you")
+    async def memory_facts(
+        self, interaction: discord.Interaction, user: discord.User | None = None
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        target_user = user or interaction.user
+        if target_user.id != interaction.user.id:
+            permissions = getattr(interaction.user, "guild_permissions", None)
+            if permissions is None or not permissions.manage_guild:
+                raise UserError("You need Manage Server to inspect another user's facts.")
+        facts = await self.memory_store.list_facts(interaction.guild.id, target_user.id)
+        if not facts:
+            await interaction.response.send_message(
+                embed=embeds.info("AI facts", "No fact stored for this user."),
+                ephemeral=True,
+            )
+            return
+        lines = [f"`{fact.id}` {truncate(fact.fact, 140)}" for fact in facts]
+        await interaction.response.send_message(
+            embed=embeds.info(
+                f"AI facts for {target_user.display_name}",
+                truncate("\n".join(lines), 1900),
+            ),
+            ephemeral=True,
+        )
+
+    @memory.command(name="forgetfact", description="Delete one remembered fact by id.")
+    @app_commands.describe(fact_id="Fact id shown by /ai memory facts")
+    async def memory_forget_fact(
+        self, interaction: discord.Interaction, fact_id: app_commands.Range[int, 1, 2_147_483_647]
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        if not await self.memory_store.delete_fact(
+            interaction.guild.id, interaction.user.id, fact_id
+        ):
+            raise UserError(f"No fact with id `{fact_id}`.")
+        await interaction.response.send_message("Fact deleted.", ephemeral=True)
+
     @memory.command(name="forget", description="Delete one AI turn by id.")
     @app_commands.describe(turn_id="Turn id shown by /ai memory list")
     @app_commands.default_permissions(manage_guild=True)
@@ -264,6 +336,128 @@ class AIChatCog(ModuleCog):
         ):
             raise UserError(f"No AI turn with id `{turn_id}`.")
         await interaction.response.send_message("Turn deleted.", ephemeral=True)
+
+    @knowledge.command(name="scan", description="Index pinned messages and the channel topic.")
+    @app_commands.describe(channel="Channel to scan; defaults to this channel")
+    @app_commands.default_permissions(manage_guild=True)
+    async def knowledge_scan(
+        self, interaction: discord.Interaction, channel: discord.TextChannel | None = None
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        target = channel or self._target_channel(interaction)
+        if target is None:
+            raise UserError("Choose a text channel.")
+        await interaction.response.defer(ephemeral=True)
+        try:
+            pins = (await target.pins())[:20]
+        except Exception as exc:
+            raise UserError(f"Could not read pinned messages: {exc}") from exc
+        added = 0
+        skipped = 0
+        for message in pins:
+            content = message.content.strip()
+            if not content:
+                continue
+            embedding = await self.client.embeddings(content) if self.client.has_key else None
+            if await self.memory_store.add_knowledge(
+                interaction.guild.id,
+                f"pinned:{target.id}",
+                "Pinned message",
+                content,
+                embedding,
+            ):
+                added += 1
+            else:
+                skipped += 1
+        topic = getattr(target, "topic", None)
+        if topic:
+            embedding = await self.client.embeddings(topic) if self.client.has_key else None
+            if await self.memory_store.add_knowledge(
+                interaction.guild.id,
+                f"topic:{target.id}",
+                f"#{target.name} topic",
+                topic,
+                embedding,
+            ):
+                added += 1
+            else:
+                skipped += 1
+        await interaction.followup.send(
+            f"Indexed **{added}** item(s); **{skipped}** already present.",
+            ephemeral=True,
+        )
+
+    @knowledge.command(name="add", description="Add a FAQ or rule to the knowledge base.")
+    @app_commands.describe(text="Knowledge text", title="Short title")
+    @app_commands.default_permissions(manage_guild=True)
+    async def knowledge_add(
+        self,
+        interaction: discord.Interaction,
+        text: str,
+        title: str = "Server knowledge",
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        text = text.strip()
+        title = title.strip()
+        if not text or len(text) > 4000:
+            raise UserError("Knowledge text must be between 1 and 4,000 characters.")
+        if not title or len(title) > 100:
+            raise UserError("The title must be between 1 and 100 characters.")
+        await interaction.response.defer(ephemeral=True)
+        embedding = await self.client.embeddings(text) if self.client.has_key else None
+        added = await self.memory_store.add_knowledge(
+            interaction.guild.id, "manual", title, text, embedding
+        )
+        await interaction.followup.send(
+            "Knowledge added." if added else "This knowledge is already present.",
+            ephemeral=True,
+        )
+
+    @knowledge.command(name="list", description="List the server knowledge base.")
+    async def knowledge_list(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        entries = await self.memory_store.list_knowledge(interaction.guild.id, 20)
+        if not entries:
+            await interaction.response.send_message(
+                embed=embeds.info("AI knowledge", "The knowledge base is empty."),
+                ephemeral=True,
+            )
+            return
+        lines = [
+            f"`{entry.id}` **{truncate(entry.title, 60)}** — {truncate(entry.content, 100)}"
+            for entry in entries
+        ]
+        await interaction.response.send_message(
+            embed=embeds.info(f"AI knowledge ({len(entries)})", truncate("\n".join(lines), 1900)),
+            ephemeral=True,
+        )
+
+    @knowledge.command(name="forget", description="Delete one knowledge entry by id.")
+    @app_commands.describe(knowledge_id="Entry id shown by /ai knowledge list")
+    @app_commands.default_permissions(manage_guild=True)
+    async def knowledge_forget(
+        self,
+        interaction: discord.Interaction,
+        knowledge_id: app_commands.Range[int, 1, 2_147_483_647],
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        if not await self.memory_store.delete_knowledge(interaction.guild.id, knowledge_id):
+            raise UserError(f"No knowledge entry with id `{knowledge_id}`.")
+        await interaction.response.send_message("Knowledge deleted.", ephemeral=True)
+
+    @knowledge.command(name="clear", description="Clear the server knowledge base.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def knowledge_clear(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        removed = await self.memory_store.clear_knowledge(interaction.guild.id)
+        await interaction.response.send_message(
+            f"Deleted **{removed}** knowledge entry(ies).", ephemeral=True
+        )
 
     @discord.ext.commands.Cog.listener()
     async def on_message(self, message: discord.Message) -> None:

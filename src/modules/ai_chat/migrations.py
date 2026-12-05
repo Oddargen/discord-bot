@@ -52,4 +52,31 @@ MIGRATIONS = [
         );
         """,
     ),
+    Migration(
+        version=2,
+        statements="""
+        CREATE TABLE IF NOT EXISTS ai_chat_summaries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id INTEGER NOT NULL,
+            scope_key TEXT NOT NULL,
+            summary TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_chat_summaries_scope
+            ON ai_chat_summaries (guild_id, scope_key, id);
+
+        CREATE TABLE IF NOT EXISTS ai_chat_knowledge (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id INTEGER NOT NULL,
+            source TEXT NOT NULL,
+            title TEXT NOT NULL,
+            content TEXT NOT NULL,
+            embedding TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            UNIQUE (guild_id, source, content)
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_chat_knowledge_guild
+            ON ai_chat_knowledge (guild_id, id);
+        """,
+    ),
 ]

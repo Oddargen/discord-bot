@@ -27,6 +27,22 @@ class Turn:
     created_at: str
 
 
+@dataclass(frozen=True, slots=True)
+class Fact:
+    id: int
+    fact: str
+    created_at: str
+
+
+@dataclass(frozen=True, slots=True)
+class Knowledge:
+    id: int
+    source: str
+    title: str
+    content: str
+    created_at: str
+
+
 def make_scope_key(*, channel_id: int | None = None, thread_id: int | None = None) -> str:
     if thread_id is not None:
         return f"thread:{thread_id}"
@@ -148,6 +164,7 @@ class MemoryStore:
             (scope_key,),
         )
         await self.db.execute("DELETE FROM ai_chat_turns WHERE scope_key = ?", (scope_key,))
+        await self.db.execute("DELETE FROM ai_chat_summaries WHERE scope_key = ?", (scope_key,))
         return count
 
     async def forget_turn(
@@ -201,12 +218,160 @@ class MemoryStore:
         )
         return [str(row["fact"]) for row in reversed(rows)]
 
+    async def list_facts(self, guild_id: int, user_id: int, limit: int = 50) -> list[Fact]:
+        limit = max(1, min(int(limit), MAX_RESULTS))
+        rows = await self.db.fetchall(
+            """
+            SELECT id, fact, created_at FROM ai_chat_facts
+            WHERE guild_id = ? AND user_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (guild_id, user_id, limit),
+        )
+        return [
+            Fact(id=int(row["id"]), fact=str(row["fact"]), created_at=str(row["created_at"]))
+            for row in rows
+        ]
+
+    async def delete_fact(self, guild_id: int, user_id: int, fact_id: int) -> bool:
+        cursor = await self.db.execute(
+            "DELETE FROM ai_chat_facts WHERE id = ? AND guild_id = ? AND user_id = ?",
+            (fact_id, guild_id, user_id),
+        )
+        return cursor.rowcount > 0
+
     async def clear_facts(self, guild_id: int, user_id: int) -> int:
         cursor = await self.db.execute(
             "DELETE FROM ai_chat_facts WHERE guild_id = ? AND user_id = ?",
             (guild_id, user_id),
         )
         return cursor.rowcount
+
+    async def add_summary(self, guild_id: int, scope_key: str, summary: str) -> None:
+        summary = summary.strip()
+        if not summary:
+            return
+        await self.db.execute(
+            "INSERT INTO ai_chat_summaries (guild_id, scope_key, summary) VALUES (?, ?, ?)",
+            (guild_id, scope_key, summary),
+        )
+
+    async def latest_summary(self, guild_id: int, scope_key: str) -> str | None:
+        value = await self.db.fetchval(
+            """
+            SELECT summary FROM ai_chat_summaries
+            WHERE guild_id = ? AND scope_key = ?
+            ORDER BY id DESC LIMIT 1
+            """,
+            (guild_id, scope_key),
+        )
+        return str(value) if value is not None else None
+
+    async def clear_summaries(self, scope_key: str) -> int:
+        cursor = await self.db.execute(
+            "DELETE FROM ai_chat_summaries WHERE scope_key = ?", (scope_key,)
+        )
+        return cursor.rowcount
+
+    async def add_knowledge(
+        self,
+        guild_id: int,
+        source: str,
+        title: str,
+        content: str,
+        embedding: list[float] | None = None,
+    ) -> bool:
+        content = content.strip()
+        if not content:
+            return False
+        cursor = await self.db.execute(
+            """
+            INSERT OR IGNORE INTO ai_chat_knowledge
+                (guild_id, source, title, content, embedding)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (
+                guild_id,
+                source.strip() or "manual",
+                title.strip() or "Server knowledge",
+                content,
+                json.dumps(embedding) if embedding else None,
+            ),
+        )
+        return cursor.rowcount > 0
+
+    async def list_knowledge(self, guild_id: int, limit: int = 50) -> list[Knowledge]:
+        limit = max(1, min(int(limit), MAX_RESULTS))
+        rows = await self.db.fetchall(
+            """
+            SELECT id, source, title, content, created_at
+            FROM ai_chat_knowledge
+            WHERE guild_id = ?
+            ORDER BY id DESC
+            LIMIT ?
+            """,
+            (guild_id, limit),
+        )
+        return [self._knowledge(row) for row in rows]
+
+    async def count_knowledge(self, guild_id: int) -> int:
+        value = await self.db.fetchval(
+            "SELECT COUNT(*) FROM ai_chat_knowledge WHERE guild_id = ?", (guild_id,)
+        )
+        return int(value or 0)
+
+    async def delete_knowledge(self, guild_id: int, knowledge_id: int) -> bool:
+        cursor = await self.db.execute(
+            "DELETE FROM ai_chat_knowledge WHERE id = ? AND guild_id = ?",
+            (knowledge_id, guild_id),
+        )
+        return cursor.rowcount > 0
+
+    async def clear_knowledge(self, guild_id: int) -> int:
+        cursor = await self.db.execute(
+            "DELETE FROM ai_chat_knowledge WHERE guild_id = ?", (guild_id,)
+        )
+        return cursor.rowcount
+
+    async def search_knowledge(
+        self,
+        guild_id: int,
+        query: str,
+        vector: list[float] | None = None,
+        limit: int = 5,
+    ) -> list[Knowledge]:
+        limit = max(1, min(int(limit), MAX_RESULTS))
+        rows = await self.db.fetchall(
+            """
+            SELECT id, source, title, content, embedding, created_at
+            FROM ai_chat_knowledge
+            WHERE guild_id = ?
+            """,
+            (guild_id,),
+        )
+        if vector:
+            scored: list[tuple[float, Knowledge]] = []
+            for row in rows:
+                raw = row["embedding"]
+                if not raw:
+                    continue
+                try:
+                    stored = json.loads(str(raw))
+                    score = cosine(vector, [float(value) for value in stored])
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    continue
+                scored.append((score, self._knowledge(row)))
+            if scored:
+                scored.sort(key=lambda item: item[0], reverse=True)
+                return [entry for _, entry in scored[:limit]]
+        needle = query.strip().casefold()
+        matches = [
+            self._knowledge(row)
+            for row in rows
+            if not needle or needle in str(row["content"]).casefold()
+        ]
+        return matches[:limit]
 
     async def add_embedding(self, turn_id: str, model: str, vector: list[float]) -> None:
         await self.db.execute(
@@ -266,6 +431,17 @@ class MemoryStore:
             (scope_key, needle, needle, limit),
         )
         return [turn for row in reversed(rows) if (turn := self._turn(row)) is not None]
+
+    @staticmethod
+    def _knowledge(row: object) -> Knowledge:
+        data = dict(row)  # type: ignore[arg-type]
+        return Knowledge(
+            id=int(data["id"]),
+            source=str(data["source"]),
+            title=str(data["title"]),
+            content=str(data["content"]),
+            created_at=str(data["created_at"]),
+        )
 
     @staticmethod
     def _turn(row: object) -> Turn | None:

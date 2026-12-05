@@ -7,6 +7,7 @@ import json
 import logging
 import re
 import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -270,6 +271,112 @@ class PollinationsClient:
                 )
             last_error = "empty_response"
         return ChatResult(error=last_error or "all_failed")
+
+    async def stream_chat(
+        self,
+        messages: list[dict],
+        *,
+        model: str | None = None,
+        tools: list[dict] | None = None,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
+    ) -> ChatResult:
+        payload_base: dict[str, Any] = {
+            "messages": messages,
+            "temperature": self.settings.ai_chat_temperature,
+            "max_tokens": 1200,
+            "stream": True,
+        }
+        if tools:
+            payload_base["tools"] = tools
+            payload_base["tool_choice"] = "auto"
+
+        last_error: str | None = None
+        for candidate in await self._models_to_try(model):
+            try:
+                async with (
+                    self._session_factory(timeout=self._timeout()) as session,
+                    session.post(
+                        self.chat_url,
+                        json={**payload_base, "model": candidate},
+                        headers=self.headers,
+                    ) as response,
+                ):
+                    if response.status >= 400:
+                        last_error = f"http_{response.status}"
+                        logger.warning(
+                            "Pollinations stream %s failed with HTTP %s",
+                            candidate,
+                            response.status,
+                        )
+                        continue
+                    content, tool_calls = await self._consume_stream(response, on_delta)
+            except (TimeoutError, aiohttp.ClientError) as exc:
+                last_error = str(exc)
+                logger.warning("Pollinations stream %s failed: %s", candidate, exc)
+                continue
+            except Exception as exc:
+                last_error = str(exc)
+                logger.warning("Pollinations stream %s failed: %s", candidate, exc)
+                continue
+
+            if content or tool_calls:
+                raw_message: dict[str, Any] = {"role": "assistant", "content": content}
+                if tool_calls:
+                    raw_message["tool_calls"] = tool_calls
+                return ChatResult(
+                    content=content,
+                    model=candidate,
+                    tool_calls=tool_calls,
+                    raw_message=raw_message,
+                )
+            last_error = "empty_stream"
+
+        logger.warning("Streaming unavailable (%s); falling back to a normal request", last_error)
+        return await self.chat(messages, model=model, tools=tools)
+
+    async def _consume_stream(
+        self,
+        response: Any,
+        on_delta: Callable[[str], Awaitable[None]] | None,
+    ) -> tuple[str, list[dict]]:
+        parts: list[str] = []
+        tool_calls: dict[int, dict] = {}
+        async for raw_line in response.content:
+            line = raw_line.decode("utf-8", "ignore").strip()
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            try:
+                payload = json.loads(data)
+            except json.JSONDecodeError:
+                continue
+            choices = payload.get("choices") or []
+            if not choices:
+                continue
+            delta = choices[0].get("delta") or {}
+            text = delta.get("content") or ""
+            if isinstance(text, str) and text:
+                parts.append(text)
+                if on_delta is not None:
+                    await on_delta(text)
+            for raw_call in delta.get("tool_calls") or []:
+                index = int(raw_call.get("index") or 0)
+                entry = tool_calls.setdefault(
+                    index,
+                    {"id": "", "type": "function", "function": {"name": "", "arguments": ""}},
+                )
+                if raw_call.get("id"):
+                    entry["id"] = str(raw_call["id"])
+                if raw_call.get("type"):
+                    entry["type"] = str(raw_call["type"])
+                function = raw_call.get("function") or {}
+                if function.get("name"):
+                    entry["function"]["name"] = str(function["name"])
+                if function.get("arguments"):
+                    entry["function"]["arguments"] += str(function["arguments"])
+        return "".join(parts), [tool_calls[index] for index in sorted(tool_calls)]
 
     async def embeddings(self, text: str, *, model: str | None = None) -> list[float] | None:
         if not self.has_key or not text.strip():

@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import discord
@@ -20,8 +22,8 @@ from modules.ai_chat.config import (
 )
 from modules.ai_chat.memory import MemoryStore, Turn, make_scope_key
 from modules.ai_chat.tools import (
-    TOOL_DEFINITIONS,
     attachments_from_results,
+    enabled_tool_definitions,
     execute_tool,
     parse_arguments,
 )
@@ -29,12 +31,90 @@ from modules.ai_chat.tools import (
 logger = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 4
+STREAM_EDIT_INTERVAL = 1.0
 FACT_SYSTEM_PROMPT = (
     "Extract durable facts about the user from the exchange. "
     'Reply only as JSON: {"facts": ["short fact", ...]}. '
     "Ignore transient details, questions and anything shorter than 10 characters. "
     "Return at most two facts; return an empty list when nothing is durable."
 )
+SUMMARY_SYSTEM_PROMPT = (
+    "Summarize this Discord conversation for future context. Keep decisions, "
+    "preferences, unresolved questions and useful server facts. Be concise, "
+    "write in the language of the conversation, and do not invent details."
+)
+
+
+async def _send_files(channel: Any, paths: list[str]) -> None:
+    files = []
+    try:
+        for path in paths[:3]:
+            with contextlib.suppress(Exception):
+                files.append(discord.File(path))
+        if files:
+            await channel.send(
+                files=files,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+    finally:
+        for file in files:
+            with contextlib.suppress(Exception):
+                file.close()
+        for path in paths[:3]:
+            with contextlib.suppress(OSError):
+                import os
+
+                os.unlink(path)
+
+
+class StreamEditor:
+    """Edit one Discord message while the model streams tokens."""
+
+    def __init__(self, channel: Any, *, interval: float = STREAM_EDIT_INTERVAL) -> None:
+        self.channel = channel
+        self.interval = interval
+        self.message: Any | None = None
+        self.text = ""
+        self.last_edit = 0.0
+
+    async def start(self) -> None:
+        self.message = await self.channel.send("…")
+
+    async def append(self, delta: str) -> None:
+        if not delta:
+            return
+        self.text += delta
+        if self.message is None:
+            return
+        now = time.monotonic()
+        if now - self.last_edit < self.interval:
+            return
+        self.last_edit = now
+        with contextlib.suppress(Exception):
+            await self.message.edit(content=self.text[:2000] or "…")
+
+    async def finish(self, text: str, attachments: list[str]) -> bool:
+        if self.message is None:
+            return False
+        chunks = chunk_message(text)
+        try:
+            if chunks:
+                await self.message.edit(content=chunks[0])
+                for chunk in chunks[1:]:
+                    await self.channel.send(
+                        chunk,
+                        allowed_mentions=discord.AllowedMentions.none(),
+                    )
+            elif attachments:
+                await self.message.edit(content="Generated image")
+            else:
+                await self.message.edit(content="No response.")
+        except Exception:
+            logger.warning("Could not finalize the streamed AI message", exc_info=True)
+            return False
+        if attachments:
+            await _send_files(self.channel, attachments)
+        return True
 
 
 class AIChatProcessor:
@@ -53,6 +133,14 @@ class AIChatProcessor:
         self._processing: set[int] = set()
         self._thread_locks: dict[int, asyncio.Lock] = {}
         self._tasks: set[asyncio.Task] = set()
+        self._cooldowns: dict[tuple[int, int], float] = {}
+
+    def cooldown_remaining(self, guild_id: int, user_id: int, *, now: float | None = None) -> float:
+        if self.settings.ai_chat_cooldown <= 0:
+            return 0.0
+        now = time.monotonic() if now is None else now
+        last = self._cooldowns.get((guild_id, user_id), 0.0)
+        return max(0.0, self.settings.ai_chat_cooldown - (now - last))
 
     async def handle_message(self, message: discord.Message) -> None:
         if (
@@ -66,6 +154,12 @@ class AIChatProcessor:
             return
         if message.author.id in self._processing:
             return
+        if self.cooldown_remaining(message.guild.id, message.author.id) > 0:
+            with contextlib.suppress(Exception):
+                await message.add_reaction("⏳")
+            return
+
+        self._cooldowns[(message.guild.id, message.author.id)] = time.monotonic()
         self._processing.add(message.author.id)
         try:
             channel = message.channel
@@ -95,8 +189,13 @@ class AIChatProcessor:
             lock = self._thread_locks.setdefault(channel.id, asyncio.Lock())
             async with lock:
                 try:
+                    title = (
+                        strip_mention(message.content, self.bot.user.id)
+                        if self.bot.user
+                        else message.content
+                    )
                     thread = await message.create_thread(
-                        name=thread_name(message.content),
+                        name=thread_name(title or "AI conversation"),
                         auto_archive_duration=1440,
                     )
                 except Exception:
@@ -134,11 +233,24 @@ class AIChatProcessor:
         guild = message.guild
         user = message.author
         user_text = strip_mention(message.content, self.bot.user.id) if self.bot.user else ""
+        query = user_text or "Hello"
+
         persona = await self.guild_settings.get(guild.id, "ai_chat_persona")
         model_override = await self.guild_settings.get(guild.id, "ai_chat_model")
         facts = await self.memory.facts(guild.id, user.id, 10)
-        system_prompt = build_system_prompt(persona, guild, facts)
-        history = await self._history(scope, user_text or "Hello")
+        vector = None
+        if self.settings.ai_chat_semantic_memory and self.client.has_key:
+            vector = await self.client.embeddings(query)
+        knowledge = await self.memory.search_knowledge(guild.id, query, vector=vector, limit=5)
+        summary = await self.memory.latest_summary(guild.id, scope)
+        system_prompt = build_system_prompt(
+            persona,
+            guild,
+            facts,
+            knowledge=[f"{entry.title}: {entry.content[:800]}" for entry in knowledge],
+            summary=summary[:2000] if summary else None,
+        )
+        history = await self._history(scope, query, vector=vector)
         messages: list[dict] = [{"role": "system", "content": system_prompt}]
         messages.extend(history)
         messages.append(
@@ -150,6 +262,15 @@ class AIChatProcessor:
         messages = context_budget(messages)
 
         model = await self.client.model_for(guild.id, model_override)
+        editor = None
+        if self.settings.ai_chat_streaming:
+            editor = StreamEditor(channel)
+            try:
+                await editor.start()
+            except Exception:
+                logger.warning("Could not start streamed AI message", exc_info=True)
+                editor = None
+
         tool_results: list[str] = []
         result = ChatResult(error="not_called")
         async with channel.typing():
@@ -158,16 +279,23 @@ class AIChatProcessor:
                 model=model,
                 guild=guild,
                 channel=channel,
+                on_delta=editor.append if editor else None,
             )
+
         if result.error:
             logger.warning("AI chat failed: %s", result.error)
-            await self.send_chunks(
-                channel, "The AI is unavailable right now. Try again in a moment."
-            )
+            error_text = "The AI is unavailable right now. Try again in a moment."
+            if editor is None or not await editor.finish(error_text, []):
+                await self.send_chunks(channel, error_text)
             return
 
         attachments = attachments_from_results(tool_results)
-        await self.send_chunks(channel, result.content, attachments=attachments)
+        if editor is not None:
+            finalized = await editor.finish(result.content, attachments)
+            if not finalized:
+                await self.send_chunks(channel, result.content, attachments=attachments)
+        else:
+            await self.send_chunks(channel, result.content, attachments=attachments)
         if not result.content.strip():
             return
 
@@ -194,12 +322,12 @@ class AIChatProcessor:
         self._tasks.add(task)
         task.add_done_callback(self._tasks.discard)
 
-    async def _history(self, scope: str, query: str) -> list[dict]:
+    async def _history(
+        self, scope: str, query: str, *, vector: list[float] | None = None
+    ) -> list[dict]:
         turns: list[Turn] = []
-        if self.settings.ai_chat_semantic_memory and self.client.has_key:
-            vector = await self.client.embeddings(query)
-            if vector:
-                turns = await self.memory.semantic_turns(scope, vector, limit=5)
+        if vector:
+            turns = await self.memory.semantic_turns(scope, vector, limit=5)
         if not turns:
             turns = await self.memory.keyword_turns(scope, query, limit=5)
         recent = await self.memory.recent_turns(scope, self.settings.ai_chat_max_history)
@@ -220,11 +348,21 @@ class AIChatProcessor:
         model: str,
         guild: Any,
         channel: Any,
+        on_delta: Callable[[str], Awaitable[None]] | None = None,
     ) -> tuple[ChatResult, list[str]]:
-        tools = TOOL_DEFINITIONS if self.settings.ai_chat_tools and self.client.has_key else None
+        tools = (
+            enabled_tool_definitions(self.settings)
+            if self.settings.ai_chat_tools and self.client.has_key
+            else None
+        )
         results: list[str] = []
         for _ in range(MAX_TOOL_ROUNDS):
-            result = await self.client.chat(messages, model=model, tools=tools)
+            if on_delta is not None:
+                result = await self.client.stream_chat(
+                    messages, model=model, tools=tools, on_delta=on_delta
+                )
+            else:
+                result = await self.client.chat(messages, model=model, tools=tools)
             if result.error or not result.tool_calls:
                 return result, results
             assistant: dict[str, Any] = {
@@ -241,6 +379,7 @@ class AIChatProcessor:
                     arguments,
                     guild=guild,
                     channel=channel,
+                    settings=self.settings,
                 )
                 results.append(output)
                 messages.append(
@@ -252,6 +391,26 @@ class AIChatProcessor:
                     }
                 )
         return ChatResult(error="tool_limit"), results
+
+    async def summarize(self, scope: str, guild_id: int, limit: int = 30) -> str | None:
+        turns = await self.memory.recent_turns(scope, limit)
+        if not turns:
+            return None
+        transcript = "\n".join(
+            f"{turn.user_name}: {turn.user_content}\nAssistant: {turn.assistant_content}"
+            for turn in turns
+        )
+        result = await self.client.chat(
+            [
+                {"role": "system", "content": SUMMARY_SYSTEM_PROMPT},
+                {"role": "user", "content": transcript[:12000]},
+            ]
+        )
+        if result.error or not result.content.strip():
+            return None
+        summary = result.content.strip()[:4000]
+        await self.memory.add_summary(guild_id, scope, summary)
+        return summary
 
     async def _enrich(
         self,

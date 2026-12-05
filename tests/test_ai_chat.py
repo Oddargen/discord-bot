@@ -23,18 +23,39 @@ from modules.ai_chat.config import (
 from modules.ai_chat.memory import MemoryStore, cosine, make_scope_key
 from modules.ai_chat.migrations import MIGRATIONS
 from modules.ai_chat.render import render_visual
-from modules.ai_chat.tools import TOOL_DEFINITIONS, attachments_from_results
+from modules.ai_chat.tools import (
+    TOOL_DEFINITIONS,
+    attachments_from_results,
+    enabled_tool_definitions,
+)
 from modules.ai_chat.tools_discord import discord_search
 from modules.ai_chat.tools_math import safe_eval_math
+from modules.ai_chat.tools_web import web_search
 
 
 async def test_migrations_and_settings(database) -> None:
     await database.migrate("ai_chat", MIGRATIONS)
     rows = await database.fetchall("SELECT name FROM sqlite_master WHERE type = 'table'")
     tables = {row["name"] for row in rows}
-    assert {"ai_chat_channels", "ai_chat_turns", "ai_chat_facts", "ai_chat_embeddings"} <= tables
-    settings = Settings(DISCORD_TOKEN="test", POLLINATIONS_API_KEY="secret")
+    assert {
+        "ai_chat_channels",
+        "ai_chat_turns",
+        "ai_chat_facts",
+        "ai_chat_embeddings",
+        "ai_chat_summaries",
+        "ai_chat_knowledge",
+    } <= tables
+    settings = Settings(
+        DISCORD_TOKEN="test",
+        POLLINATIONS_API_KEY="secret",
+        TAVILY_API_KEY="tavily",
+        BRAVE_SEARCH_API_KEY="brave",
+        AI_CHAT_COOLDOWN="2",
+    )
     assert settings.pollinations_key_value == "secret"
+    assert settings.tavily_key_value == "tavily"
+    assert settings.brave_search_key_value == "brave"
+    assert settings.ai_chat_cooldown == 2
 
 
 async def test_channel_modes(database) -> None:
@@ -98,6 +119,10 @@ async def test_facts_and_embeddings(database) -> None:
     assert await store.add_fact(1, 2, "Alice likes tea", turn_id) is True
     assert await store.add_fact(1, 2, "Alice likes tea", turn_id) is False
     assert await store.facts(1, 2) == ["Alice likes tea"]
+    facts = await store.list_facts(1, 2)
+    assert [fact.fact for fact in facts] == ["Alice likes tea"]
+    assert await store.delete_fact(1, 2, facts[0].id) is True
+    assert await store.list_facts(1, 2) == []
     await store.add_embedding(turn_id, "model", [1.0, 0.0])
     hits = await store.semantic_turns(scope, [1.0, 0.0])
     assert [turn.turn_id for turn in hits] == [turn_id]
@@ -170,7 +195,13 @@ def test_system_prompt_and_tool_definitions() -> None:
         "safe_eval_math",
         "discord_search",
         "render_visual",
+        "web_search",
     }
+    prompt = build_system_prompt(
+        "Persona", Guild(), [], knowledge=["Rule: be nice"], summary="They discussed tea."
+    )
+    assert "be nice" in prompt
+    assert "discussed tea" in prompt
 
 
 def test_safe_math() -> None:
@@ -288,3 +319,222 @@ async def test_processor_send_chunks_and_tool_loop(database) -> None:
     )
     assert result.content == "4"
     assert tool_results == ["4"]
+
+
+async def test_summaries_and_knowledge(database) -> None:
+    await database.migrate("ai_chat", MIGRATIONS)
+    store = MemoryStore(database)
+    scope = make_scope_key(channel_id=10)
+    await store.add_summary(1, scope, "They chose tea.")
+    assert await store.latest_summary(1, scope) == "They chose tea."
+    assert await store.clear_scope(scope) == 0
+    assert await store.latest_summary(1, scope) is None
+
+    assert await store.add_knowledge(1, "manual", "Rules", "Be nice to everyone", [1.0, 0.0])
+    assert not await store.add_knowledge(1, "manual", "Rules", "Be nice to everyone", [1.0, 0.0])
+    assert await store.count_knowledge(1) == 1
+    hits = await store.search_knowledge(1, "nice", vector=[1.0, 0.0])
+    assert hits[0].title == "Rules"
+    assert (await store.search_knowledge(1, "everyone"))[0].content == "Be nice to everyone"
+    entries = await store.list_knowledge(1)
+    assert await store.delete_knowledge(1, entries[0].id) is True
+    assert await store.clear_knowledge(1) == 0
+
+
+def test_web_tool_configuration() -> None:
+    settings = Settings(DISCORD_TOKEN="test", MONITOR_ENABLED="false")
+    assert "web_search" not in {
+        item["function"]["name"] for item in enabled_tool_definitions(settings)
+    }
+    settings = Settings(DISCORD_TOKEN="test", TAVILY_API_KEY="key")
+    assert "web_search" in {item["function"]["name"] for item in enabled_tool_definitions(settings)}
+
+
+async def test_web_search_without_key() -> None:
+    payload = json.loads(await web_search("hello"))
+    assert "error" in payload
+
+
+async def test_stream_parser() -> None:
+    from modules.ai_chat.client import PollinationsClient
+
+    class Content:
+        def __aiter__(self):
+            async def lines():
+                for line in [
+                    b'data: {"choices":[{"delta":{"content":"Bon"}}]}',
+                    b'data: {"choices":[{"delta":{"content":"jour"}}]}',
+                    b"data: [DONE]",
+                ]:
+                    yield line
+
+            return lines()
+
+    class Response:
+        content = Content()
+
+    settings = Settings(DISCORD_TOKEN="test", MONITOR_ENABLED="false")
+    client = PollinationsClient(settings)
+    deltas: list[str] = []
+
+    async def on_delta(value: str) -> None:
+        deltas.append(value)
+
+    content, tool_calls = await client._consume_stream(Response(), on_delta)
+    assert content == "Bonjour"
+    assert deltas == ["Bon", "jour"]
+    assert tool_calls == []
+
+
+async def test_web_search_tavily_payload() -> None:
+    class Response:
+        def __init__(self, payload):
+            self.payload = payload
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def raise_for_status(self):
+            return None
+
+        async def json(self):
+            return self.payload
+
+    class Session:
+        def __init__(self, payload):
+            self.payload = payload
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return None
+
+        def post(self, *args, **kwargs):
+            return Response(self.payload)
+
+    payload = {"results": [{"title": "Example", "url": "https://example.com", "content": "Hi"}]}
+    result = json.loads(
+        await web_search(
+            "example",
+            tavily_key="key",
+            session_factory=lambda **kwargs: Session(payload),
+        )
+    )
+    assert result["results"] == [
+        {"title": "Example", "url": "https://example.com", "snippet": "Hi"}
+    ]
+
+
+def test_processor_cooldown() -> None:
+    from config import Settings
+    from modules.ai_chat.processor import AIChatProcessor
+
+    class Bot:
+        db = object()
+
+    settings = Settings(DISCORD_TOKEN="test", AI_CHAT_COOLDOWN="5")
+    processor = AIChatProcessor(Bot(), settings, object(), object())
+    assert processor.cooldown_remaining(1, 2, now=100) == 0
+    processor._cooldowns[(1, 2)] = 100
+    assert processor.cooldown_remaining(1, 2, now=102) == 3
+    assert processor.cooldown_remaining(1, 2, now=106) == 0
+
+
+async def test_stream_editor_and_process(database) -> None:
+    from config import Settings
+    from guild_settings import GuildSettings
+    from modules.ai_chat.client import ChatResult
+    from modules.ai_chat.processor import AIChatProcessor, StreamEditor
+
+    class Message:
+        def __init__(self):
+            self.content = "<@999> hello"
+            self.edits = []
+            self.deleted = False
+
+        async def edit(self, content):
+            self.edits.append(content)
+
+    class Channel:
+        id = 10
+
+        def __init__(self):
+            self.sent = []
+            self.messages = []
+
+        async def send(self, content, **kwargs):
+            message = Message()
+            message.content = content
+            self.sent.append(content)
+            self.messages.append(message)
+            return message
+
+        def typing(self):
+            class Typing:
+                async def __aenter__(self):
+                    return self
+
+                async def __aexit__(self, *args):
+                    return None
+
+            return Typing()
+
+    class Bot:
+        def __init__(self):
+            self.db = database
+            self.user = type("User", (), {"id": 999})()
+
+    class Guild:
+        id = 1
+        name = "Server"
+        description = "Desc"
+        member_count = 3
+        emojis = ()
+
+    class Author:
+        id = 2
+        display_name = "Alice"
+
+    class MessageIn:
+        content = "<@999> hello"
+        guild = Guild()
+        author = Author()
+
+    class Client:
+        has_key = False
+
+        async def model_for(self, guild_id, override):
+            return "m"
+
+        async def chat(self, messages, *, model=None, tools=None):
+            return ChatResult(content="Bonjour")
+
+        async def stream_chat(self, messages, *, model=None, tools=None, on_delta=None):
+            if on_delta is not None:
+                await on_delta("Bonjour")
+            return ChatResult(content="Bonjour")
+
+    settings = Settings(
+        DISCORD_TOKEN="test",
+        AI_CHAT_COOLDOWN="0",
+        AI_CHAT_STREAMING="true",
+        AI_CHAT_EXTRACT_FACTS="false",
+        AI_CHAT_SEMANTIC_MEMORY="false",
+    )
+    await database.migrate("ai_chat", MIGRATIONS)
+    await GuildSettings(database).ensure_schema()
+    processor = AIChatProcessor(Bot(), settings, MemoryStore(database), Client())
+    channel = Channel()
+    await processor.process(MessageIn(), channel, make_scope_key(channel_id=10))
+    assert channel.sent == ["…"]
+    assert channel.messages[0].edits[-1] == "Bonjour"
+
+    editor = StreamEditor(channel, interval=0)
+    await editor.start()
+    await editor.append("Hel")
+    await editor.finish("Hello", [])
+    assert channel.messages[-1].edits[-1] == "Hello"

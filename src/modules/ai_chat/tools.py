@@ -8,6 +8,7 @@ from typing import Any
 from modules.ai_chat.render import render_visual
 from modules.ai_chat.tools_discord import discord_search
 from modules.ai_chat.tools_math import safe_eval_math
+from modules.ai_chat.tools_web import web_search
 
 TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
@@ -50,6 +51,21 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "web_search",
+            "description": "Search the web for current facts and news.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string"},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 5},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "render_visual",
             "description": "Render a line, bar, pie or table image from structured data.",
             "parameters": {
@@ -67,6 +83,12 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
 ]
 
 
+def enabled_tool_definitions(settings: Any) -> list[dict[str, Any]]:
+    if settings.tavily_key_value or settings.brave_search_key_value:
+        return list(TOOL_DEFINITIONS)
+    return [tool for tool in TOOL_DEFINITIONS if tool["function"]["name"] != "web_search"]
+
+
 def parse_arguments(arguments: str | dict | None) -> dict:
     if isinstance(arguments, dict):
         return arguments
@@ -79,7 +101,14 @@ def parse_arguments(arguments: str | dict | None) -> dict:
     return loaded if isinstance(loaded, dict) else {}
 
 
-async def execute_tool(name: str, arguments: dict, *, guild: Any, channel: Any) -> str:
+async def execute_tool(
+    name: str,
+    arguments: dict,
+    *,
+    guild: Any,
+    channel: Any,
+    settings: Any | None = None,
+) -> str:
     try:
         if name == "safe_eval_math":
             return safe_eval_math(
@@ -101,6 +130,13 @@ async def execute_tool(name: str, arguments: dict, *, guild: Any, channel: Any) 
                 str(arguments.get("title") or "Chart"),
                 arguments.get("data") or {},
                 arguments.get("options") or {},
+            )
+        if name == "web_search":
+            return await web_search(
+                str(arguments.get("query") or ""),
+                int(arguments.get("limit") or 5),
+                tavily_key=settings.tavily_key_value if settings else None,
+                brave_key=settings.brave_search_key_value if settings else None,
             )
     except Exception as exc:
         return f"Error: {exc}"

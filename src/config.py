@@ -83,8 +83,14 @@ class Settings(BaseSettings):
     ai_chat_semantic_memory: bool = Field(default=True, validation_alias="AI_CHAT_SEMANTIC_MEMORY")
     ai_chat_extract_facts: bool = Field(default=True, validation_alias="AI_CHAT_EXTRACT_FACTS")
     ai_chat_tools: bool = Field(default=True, validation_alias="AI_CHAT_TOOLS")
+    ai_chat_streaming: bool = Field(default=True, validation_alias="AI_CHAT_STREAMING")
+    ai_chat_cooldown: float = Field(default=5.0, validation_alias="AI_CHAT_COOLDOWN")
     ai_chat_timeout: float = Field(default=60.0, validation_alias="AI_CHAT_TIMEOUT")
     ai_chat_temperature: float = Field(default=0.7, validation_alias="AI_CHAT_TEMPERATURE")
+    tavily_api_key: SecretStr | None = Field(default=None, validation_alias="TAVILY_API_KEY")
+    brave_search_api_key: SecretStr | None = Field(
+        default=None, validation_alias="BRAVE_SEARCH_API_KEY"
+    )
 
     @field_validator("guild_ids", "owner_ids", mode="before")
     @classmethod
@@ -116,6 +122,8 @@ class Settings(BaseSettings):
         "monitor_public_url",
         "github_token",
         "pollinations_api_key",
+        "tavily_api_key",
+        "brave_search_api_key",
         mode="before",
     )
     @classmethod
@@ -143,6 +151,13 @@ class Settings(BaseSettings):
     def _positive_ai_history(cls, value: int) -> int:
         if value < 1:
             raise ValueError("AI_CHAT_MAX_HISTORY must be at least 1")
+        return value
+
+    @field_validator("ai_chat_cooldown")
+    @classmethod
+    def _non_negative_ai_cooldown(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("AI_CHAT_COOLDOWN must be zero or greater")
         return value
 
     @field_validator("ai_chat_timeout")
@@ -178,3 +193,11 @@ class Settings(BaseSettings):
     @property
     def pollinations_key_value(self) -> str | None:
         return self.pollinations_api_key.get_secret_value() if self.pollinations_api_key else None
+
+    @property
+    def tavily_key_value(self) -> str | None:
+        return self.tavily_api_key.get_secret_value() if self.tavily_api_key else None
+
+    @property
+    def brave_search_key_value(self) -> str | None:
+        return self.brave_search_api_key.get_secret_value() if self.brave_search_api_key else None

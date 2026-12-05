@@ -45,7 +45,7 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
-| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai reset` `/ai tools` `/ai memory list\|clear\|forget` | Pollinations chat with normal/thread channels, long memory, facts, semantic search and tools |
+| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, facts, semantic memory, knowledge and tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
 | `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
 | `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
@@ -198,10 +198,22 @@ Enable a channel with `/ai channel normal` (reply in the channel) or
 conversation. The module keeps recent turns and extracted user facts in SQLite;
 with `POLLINATIONS_API_KEY` it also stores embeddings for semantic retrieval.
 `/ai memory list` shows recent turns and `/ai memory forget <id>` deletes one.
+`/ai memory facts` lists remembered facts and `/ai memory forgetfact <id>`
+deletes one. `/ai summary` saves a compact summary that is injected into later
+prompts. `/ai knowledge scan` indexes pinned messages and the channel topic;
+`/ai knowledge add` stores a FAQ or rule; `/ai knowledge list` and
+`/ai knowledge clear` manage the index. Knowledge entries are retrieved with
+embeddings when a Pollinations key is configured, or with keyword matching
+otherwise.
+
+Replies are streamed and the bot edits its message as tokens arrive. A
+per-user cooldown (`AI_CHAT_COOLDOWN`, default five seconds) protects the free
+SillyDev allocation from bursts.
 
 The tools available to the model are `safe_eval_math`, `discord_search`
-(members, channels, roles, threads and channel history) and `render_visual`
-(line, bar, pie and table PNGs).
+(members, channels, roles, threads and channel history), `render_visual`
+(line, bar, pie and table PNGs) and `web_search` when `TAVILY_API_KEY` or
+`BRAVE_SEARCH_API_KEY` is set.
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -214,8 +226,12 @@ The tools available to the model are `safe_eval_math`, `discord_search`
 | `AI_CHAT_SEMANTIC_MEMORY` | `true` | Use embeddings when a key exists |
 | `AI_CHAT_EXTRACT_FACTS` | `true` | Extract durable user facts |
 | `AI_CHAT_TOOLS` | `true` | Offer native tools |
+| `AI_CHAT_STREAMING` | `true` | Edit the reply as tokens arrive |
+| `AI_CHAT_COOLDOWN` | `5` | Per-user cooldown in seconds |
 | `AI_CHAT_TIMEOUT` | `60` | Pollinations request timeout |
 | `AI_CHAT_TEMPERATURE` | `0.7` | Sampling temperature |
+| `TAVILY_API_KEY` | empty | Enables the `web_search` tool through Tavily |
+| `BRAVE_SEARCH_API_KEY` | empty | Enables `web_search` through Brave |
 
 Never commit `POLLINATIONS_API_KEY`; keep it in `.env` or the panel's environment.
 

@@ -12,7 +12,14 @@ DEFAULT_PERSONA = (
 )
 
 
-def build_system_prompt(persona: str | None, guild: object, facts: list[str]) -> str:
+def build_system_prompt(
+    persona: str | None,
+    guild: object,
+    facts: list[str],
+    *,
+    knowledge: list[str] | None = None,
+    summary: str | None = None,
+) -> str:
     lines = [persona.strip() if persona and persona.strip() else DEFAULT_PERSONA]
     name = getattr(guild, "name", "this server")
     description = getattr(guild, "description", None) or ""
@@ -28,6 +35,13 @@ def build_system_prompt(persona: str | None, guild: object, facts: list[str]) ->
     if facts:
         lines.append(
             "Known facts about the current user:\n" + "\n".join(f"- {fact}" for fact in facts)
+        )
+    if summary:
+        lines.append("Summary of earlier conversation:\n" + summary)
+    if knowledge:
+        lines.append(
+            "Server knowledge (use it when relevant):\n"
+            + "\n".join(f"- {item}" for item in knowledge)
         )
     lines.append(
         "Use safe_eval_math for arithmetic, discord_search for server information, "
