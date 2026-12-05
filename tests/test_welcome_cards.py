@@ -7,6 +7,8 @@ from io import BytesIO
 from PIL import Image
 
 from modules.welcome.card import TEMPLATES, render_card
+from modules.welcome.cog import WelcomeCog
+from modules.welcome.repository import WelcomeConfig
 from modules.welcome.views import WelcomePanelView
 
 
@@ -60,3 +62,66 @@ def test_panel_builds_with_saved_template_and_channel() -> None:
     assert panel.template == "neon"
     assert panel.channel_id == 123
     assert "Neon" in panel.build_embed().fields[1].value
+
+
+class _BrokenAvatar:
+    def replace(self, **kwargs):
+        return self
+
+    async def read(self) -> bytes:
+        raise OSError("avatar unavailable")
+
+
+class _FakeChannel:
+    def __init__(self) -> None:
+        self.sent: list[dict] = []
+
+    async def send(self, content=None, **kwargs) -> None:
+        self.sent.append({"content": content, **kwargs})
+
+
+class _FakeGuild:
+    id = 1
+    name = "Test Guild"
+    member_count = 42
+
+    def __init__(self, channel: _FakeChannel) -> None:
+        self.channel = channel
+
+    def get_channel(self, channel_id: int) -> _FakeChannel:
+        return self.channel
+
+
+class _FakeMember:
+    id = 7
+    name = "Alice"
+    display_name = "Alice"
+    mention = "@Alice"
+    display_avatar = _BrokenAvatar()
+
+    def __init__(self, guild: _FakeGuild) -> None:
+        self.guild = guild
+
+
+async def test_avatar_failure_renders_initials_card() -> None:
+    channel = _FakeChannel()
+    member = _FakeMember(_FakeGuild(channel))
+    config = WelcomeConfig(10, "Welcome {member}!", True, "aurora")
+    cog = WelcomeCog.__new__(WelcomeCog)
+    await cog._send_message(member, config, "welcome")
+    assert channel.sent[0]["file"] is not None
+    assert channel.sent[0]["content"] is None
+
+
+async def test_render_failure_falls_back_to_text(monkeypatch) -> None:
+    def broken(**kwargs):
+        raise RuntimeError("render failed")
+
+    monkeypatch.setitem(WelcomeCog._send_message.__globals__, "render_card", broken)
+    channel = _FakeChannel()
+    member = _FakeMember(_FakeGuild(channel))
+    config = WelcomeConfig(10, "Welcome {member}!", True, "aurora")
+    cog = WelcomeCog.__new__(WelcomeCog)
+    await cog._send_message(member, config, "welcome")
+    assert channel.sent[0]["content"] == "Welcome @Alice!"
+    assert "file" not in channel.sent[0]

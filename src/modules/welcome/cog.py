@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from io import BytesIO
 from typing import TYPE_CHECKING
 
 import discord
@@ -12,7 +13,7 @@ from discord.ext import commands
 
 from cog import ModuleCog
 from errors import UserError
-from modules.welcome.card import TEMPLATES, render_card
+from modules.welcome.card import TEMPLATE_LABELS, TEMPLATES, render_card
 from modules.welcome.repository import WelcomeRepository
 from modules.welcome.views import WelcomePanelView
 from ui import embeds
@@ -77,7 +78,9 @@ class WelcomeCog(ModuleCog):
         text = message or DEFAULT_MESSAGE
         if len(text) > 1500:
             raise UserError("The welcome message cannot exceed 1500 characters.")
-        await self.repo.set(interaction.guild_id, channel.id, text)
+        existing = await self.repo.get(interaction.guild_id)
+        template = existing.template if existing is not None else "aurora"
+        await self.repo.set(interaction.guild_id, channel.id, text, template)
 
         preview = render_template(
             text,
@@ -119,7 +122,9 @@ class WelcomeCog(ModuleCog):
         await interaction.response.send_message(
             embed=embeds.info(
                 f"Welcome {state}",
-                f"Channel: <#{config.channel_id}>\n\n**Message:**\n{config.message}",
+                f"Channel: <#{config.channel_id}>\n"
+                f"Card: **{TEMPLATE_LABELS.get(config.template, 'Aurora')}**\n\n"
+                f"**Message:**\n{config.message}",
             ),
             ephemeral=True,
         )
@@ -161,7 +166,9 @@ class WelcomeCog(ModuleCog):
         text = message or DEFAULT_LEAVE_MESSAGE
         if len(text) > 1500:
             raise UserError("The leave message cannot exceed 1500 characters.")
-        await self.repo.set_leave(interaction.guild_id, channel.id, text)
+        existing = await self.repo.get_leave(interaction.guild_id)
+        template = existing.template if existing is not None else "aurora"
+        await self.repo.set_leave(interaction.guild_id, channel.id, text, template)
         await interaction.response.send_message(
             embed=embeds.success(
                 "Leave configured",
@@ -193,7 +200,9 @@ class WelcomeCog(ModuleCog):
         await interaction.response.send_message(
             embed=embeds.info(
                 f"Leave {'enabled' if config.enabled else 'disabled'}",
-                f"Channel: <#{config.channel_id}>\n\n**Message:**\n{config.message}",
+                f"Channel: <#{config.channel_id}>\n"
+                f"Card: **{TEMPLATE_LABELS.get(config.template, 'Aurora')}**\n\n"
+                f"**Message:**\n{config.message}",
             ),
             ephemeral=True,
         )
@@ -216,7 +225,9 @@ class WelcomeCog(ModuleCog):
         text = message or DEFAULT_BOOST_MESSAGE
         if len(text) > 1500:
             raise UserError("The boost message cannot exceed 1500 characters.")
-        await self.repo.set_boost(interaction.guild_id, channel.id, text)
+        existing = await self.repo.get_boost(interaction.guild_id)
+        template = existing.template if existing is not None else "aurora"
+        await self.repo.set_boost(interaction.guild_id, channel.id, text, template)
         await interaction.response.send_message(
             embed=embeds.success(
                 "Boost configured",
@@ -248,7 +259,9 @@ class WelcomeCog(ModuleCog):
         await interaction.response.send_message(
             embed=embeds.info(
                 f"Boost {'enabled' if config.enabled else 'disabled'}",
-                f"Channel: <#{config.channel_id}>\n\n**Message:**\n{config.message}",
+                f"Channel: <#{config.channel_id}>\n"
+                f"Card: **{TEMPLATE_LABELS.get(config.template, 'Aurora')}**\n\n"
+                f"**Message:**\n{config.message}",
             ),
             ephemeral=True,
         )
@@ -326,7 +339,7 @@ class WelcomeCog(ModuleCog):
         if not getattr(config, "enabled", False):
             return
         channel = member.guild.get_channel(getattr(config, "channel_id", 0))
-        if not isinstance(channel, discord.TextChannel):
+        if channel is None or not hasattr(channel, "send"):
             logger.warning("%s channel is missing or not textual", kind)
             return
         text = render_template(
@@ -337,9 +350,34 @@ class WelcomeCog(ModuleCog):
             count=member.guild.member_count or 0,
         )
         try:
-            await channel.send(text, allowed_mentions=discord.AllowedMentions(users=True))
-        except discord.HTTPException:
-            logger.warning("Could not send %s message in guild %s", kind, member.guild.id)
+            avatar = await self._avatar_bytes(member)
+            data = await asyncio.to_thread(
+                render_card,
+                template=getattr(config, "template", "aurora"),
+                kind=kind,
+                member_name=getattr(member, "display_name", member.name),
+                member_tag=member.name,
+                guild_name=member.guild.name,
+                member_count=member.guild.member_count or 0,
+                message=text,
+                avatar=avatar,
+            )
+            file = discord.File(BytesIO(data), filename=f"{kind}.png")
+            embed = discord.Embed()
+            embed.set_image(url=f"attachment://{kind}.png")
+            await channel.send(
+                embed=embed,
+                file=file,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+        except Exception:
+            logger.warning(
+                "Could not send %s card in guild %s", kind, member.guild.id, exc_info=True
+            )
+            try:
+                await channel.send(text, allowed_mentions=discord.AllowedMentions(users=True))
+            except discord.HTTPException:
+                logger.warning("Could not send %s text in guild %s", kind, member.guild.id)
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
