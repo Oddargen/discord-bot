@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-150%20passed-3fb950" alt="Tests: 150 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-155%20passed-3fb950" alt="Tests: 155 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -45,7 +45,7 @@ know anything about features, so adding one never means editing the core.
 | `moderation` | `/purge` `/kick` `/ban` `/unban` `/timeout` `/untimeout` `/warn` `/warnings` `/clearwarnings` `/modlog` `/case view\|history\|reason` `/lock-channel` `/unlock-channel` `/lock-server` `/unlock-server` `/slowmode` `/nick` | Moderation with warnings, case history, channel controls and restorable lockdowns |
 | `automod` | `/automod status\|enable\|disable\|config\|raid\|log` `/automod exempt channel\|role` | Spam, invite, link, mention and caps filters with per-channel/role exemptions |
 | `tags` | `/tag create` `/tag get` `/tag list` `/tag info` `/tag delete` | Reusable snippets stored per server |
-| `welcome` | `/welcome set\|disable\|show` `/welcome leave set\|disable\|show` `/welcome boost set\|disable\|show` | Welcome, leave and boost messages |
+| `welcome` | `/welcome panel` `/welcome set\|disable\|show` `/welcome leave set\|disable\|show` `/welcome boost set\|disable\|show` | Welcome, leave and boost image cards with a guided editor |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
 | `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 16 tools |
@@ -57,6 +57,29 @@ know anything about features, so adding one never means editing the core.
 | `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
 | `github` | `/github channel` `/github add` `/github remove` `/github list` | GitHub feed for issues, pull requests, commits and releases |
 | `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
+
+## Welcome cards
+
+`/welcome panel` opens an ephemeral editor for arrival, departure and boost
+messages. Pick the event, one of four card templates, and the destination
+channel, then edit the message and press **Aperçu** before **Enregistrer**.
+The panel is limited to members with **Manage Server**.
+
+| Template | Style |
+| --- | --- |
+| `Aurora` | Dark blue/violet gradient with a soft glow |
+| `Sunset` | Warm orange/pink gradient |
+| `Minimal` | Light background, clean typography |
+| `Neon` | Dark background with cyan/violet lines |
+
+Cards are 900×300 PNGs generated locally with Pillow. They show the member
+avatar, display name, message, server name and member count. If the avatar
+cannot be downloaded, the card uses the member's initials. If rendering or
+upload fails, the bot falls back to the previous text message.
+
+Messages support `{member}`, `{user}`, `{guild}` and `{count}`. The older
+`/welcome set`, `/welcome leave set` and `/welcome boost set` commands still
+work and keep the selected card template.
 
 ## Project layout
 
