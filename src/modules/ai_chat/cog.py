@@ -14,6 +14,7 @@ from guild_settings import GuildSettings
 from modules.ai_chat.client import PollinationsClient
 from modules.ai_chat.memory import MemoryStore, make_scope_key
 from modules.ai_chat.processor import AIChatProcessor
+from modules.ai_chat.reminders import ReminderService
 from modules.ai_chat.tools import enabled_tool_definitions
 from ui import embeds
 from utils.text import truncate
@@ -41,9 +42,14 @@ class AIChatCog(ModuleCog):
         self.memory_store = MemoryStore(bot.db)
         self.client = PollinationsClient(bot.settings)
         self.processor = AIChatProcessor(bot, bot.settings, self.memory_store, self.client)
+        self.reminders = ReminderService(bot, self.memory_store)
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
+        self.reminders.start()
+
+    async def cog_unload(self) -> None:
+        await self.reminders.stop()
 
     @staticmethod
     def _target_channel(interaction: discord.Interaction) -> discord.TextChannel | None:

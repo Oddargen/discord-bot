@@ -43,6 +43,17 @@ class Knowledge:
     created_at: str
 
 
+@dataclass(frozen=True, slots=True)
+class Reminder:
+    id: int
+    guild_id: int
+    channel_id: int
+    user_id: int
+    text: str
+    due_at: str
+    created_at: str
+
+
 def make_scope_key(*, channel_id: int | None = None, thread_id: int | None = None) -> str:
     if thread_id is not None:
         return f"thread:{thread_id}"
@@ -431,6 +442,81 @@ class MemoryStore:
             (scope_key, needle, needle, limit),
         )
         return [turn for row in reversed(rows) if (turn := self._turn(row)) is not None]
+
+    async def add_reminder(
+        self,
+        guild_id: int,
+        channel_id: int,
+        user_id: int,
+        text: str,
+        due_at: str,
+    ) -> int:
+        value = await self.db.fetchval(
+            """
+            INSERT INTO ai_chat_reminders
+                (guild_id, channel_id, user_id, text, due_at)
+            VALUES (?, ?, ?, ?, ?)
+            RETURNING id
+            """,
+            (guild_id, channel_id, user_id, text.strip(), due_at),
+        )
+        return int(value)
+
+    async def list_reminders(self, guild_id: int, user_id: int, limit: int = 20) -> list[Reminder]:
+        limit = max(1, min(int(limit), MAX_RESULTS))
+        rows = await self.db.fetchall(
+            """
+            SELECT id, guild_id, channel_id, user_id, text, due_at, created_at
+            FROM ai_chat_reminders
+            WHERE guild_id = ? AND user_id = ? AND delivered = 0
+            ORDER BY due_at, id
+            LIMIT ?
+            """,
+            (guild_id, user_id, limit),
+        )
+        return [self._reminder(row) for row in rows]
+
+    async def cancel_reminder(self, guild_id: int, user_id: int, reminder_id: int) -> bool:
+        cursor = await self.db.execute(
+            """
+            DELETE FROM ai_chat_reminders
+            WHERE id = ? AND guild_id = ? AND user_id = ? AND delivered = 0
+            """,
+            (reminder_id, guild_id, user_id),
+        )
+        return cursor.rowcount > 0
+
+    async def due_reminders(self, now: str, limit: int = 50) -> list[Reminder]:
+        rows = await self.db.fetchall(
+            """
+            SELECT id, guild_id, channel_id, user_id, text, due_at, created_at
+            FROM ai_chat_reminders
+            WHERE delivered = 0 AND due_at <= ?
+            ORDER BY due_at, id
+            LIMIT ?
+            """,
+            (now, max(1, min(int(limit), MAX_RESULTS))),
+        )
+        return [self._reminder(row) for row in rows]
+
+    async def mark_reminder_delivered(self, reminder_id: int) -> None:
+        await self.db.execute(
+            "UPDATE ai_chat_reminders SET delivered = 1 WHERE id = ?",
+            (reminder_id,),
+        )
+
+    @staticmethod
+    def _reminder(row: object) -> Reminder:
+        data = dict(row)  # type: ignore[arg-type]
+        return Reminder(
+            id=int(data["id"]),
+            guild_id=int(data["guild_id"]),
+            channel_id=int(data["channel_id"]),
+            user_id=int(data["user_id"]),
+            text=str(data["text"]),
+            due_at=str(data["due_at"]),
+            created_at=str(data["created_at"]),
+        )
 
     @staticmethod
     def _knowledge(row: object) -> Knowledge:

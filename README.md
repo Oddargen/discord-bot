@@ -45,7 +45,7 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
-| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, facts, semantic memory, knowledge and tools |
+| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 17 tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
 | `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
 | `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
@@ -210,10 +210,23 @@ Replies are streamed and the bot edits its message as tokens arrive. A
 per-user cooldown (`AI_CHAT_COOLDOWN`, default five seconds) protects the free
 SillyDev allocation from bursts.
 
-The tools available to the model are `safe_eval_math`, `discord_search`
-(members, channels, roles, threads and channel history), `render_visual`
-(line, bar, pie and table PNGs) and `web_search` when `TAVILY_API_KEY` or
-`BRAVE_SEARCH_API_KEY` is set.
+The tools available to the model are:
+
+- `safe_eval_math` and `render_visual` (line, bar, pie and table PNGs)
+- `discord_search` (members, channels, roles, threads and channel history)
+- `web_search` when `TAVILY_API_KEY` or `BRAVE_SEARCH_API_KEY` is set
+- `time_now`, `weather` (Open-Meteo) and `wikipedia`
+- `read_url` for public pages, with private-network and redirect protections
+- `reminder` to create, list or cancel personal reminders in the current channel
+- `server_stats`, `ticket_lookup`, `member_info`, `tag_lookup` and
+  `custom_command_lookup` for read-only server data
+- `github_lookup` for public repositories, issues, pull requests and files;
+  `GITHUB_TOKEN` raises the API rate limit
+- `thread_summary` and `translate`
+
+Reminders are stored in `ai_chat_reminders` and delivered by a background task
+every 30 seconds, even after a restart. The model should call `time_now` before
+creating one so the ISO timestamp includes the right timezone.
 
 | Variable | Default | Description |
 | --- | --- | --- |

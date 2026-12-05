@@ -148,6 +148,7 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "ai_chat_embeddings",
         "ai_chat_summaries",
         "ai_chat_knowledge",
+        "ai_chat_reminders",
     } <= tables
 
 

@@ -279,6 +279,7 @@ class AIChatProcessor:
                 model=model,
                 guild=guild,
                 channel=channel,
+                user=user,
                 on_delta=editor.append if editor else None,
             )
 
@@ -348,6 +349,7 @@ class AIChatProcessor:
         model: str,
         guild: Any,
         channel: Any,
+        user: Any | None = None,
         on_delta: Callable[[str], Awaitable[None]] | None = None,
     ) -> tuple[ChatResult, list[str]]:
         tools = (
@@ -380,6 +382,10 @@ class AIChatProcessor:
                     guild=guild,
                     channel=channel,
                     settings=self.settings,
+                    bot=self.bot,
+                    user=user,
+                    processor=self,
+                    client=self.client,
                 )
                 results.append(output)
                 messages.append(

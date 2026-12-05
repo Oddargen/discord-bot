@@ -196,6 +196,19 @@ def test_system_prompt_and_tool_definitions() -> None:
         "discord_search",
         "render_visual",
         "web_search",
+        "time_now",
+        "weather",
+        "wikipedia",
+        "read_url",
+        "reminder",
+        "server_stats",
+        "ticket_lookup",
+        "github_lookup",
+        "member_info",
+        "tag_lookup",
+        "custom_command_lookup",
+        "thread_summary",
+        "translate",
     }
     prompt = build_system_prompt(
         "Persona", Guild(), [], knowledge=["Rule: be nice"], summary="They discussed tea."
@@ -538,3 +551,193 @@ async def test_stream_editor_and_process(database) -> None:
     await editor.append("Hel")
     await editor.finish("Hello", [])
     assert channel.messages[-1].edits[-1] == "Hello"
+
+
+async def test_time_and_weather_labels() -> None:
+    from modules.ai_chat.tools_time import time_now
+    from modules.ai_chat.tools_weather import _label
+
+    payload = json.loads(await time_now("Europe/Paris"))
+    assert payload["timezone"] == "Europe/Paris"
+    assert payload["date"]
+    assert "Unknown timezone" in json.loads(await time_now("Not/AZone"))["error"]
+    assert _label(0) == "ciel dégagé"
+    assert _label(9999).startswith("code météo")
+
+
+async def test_read_url_blocks_private_addresses() -> None:
+    from modules.ai_chat.tools_url import read_url
+
+    for url in ("http://127.0.0.1:8080", "http://localhost/admin", "http://[::1]/"):
+        payload = json.loads(await read_url(url))
+        assert "error" in payload
+
+
+async def test_reminder_store_and_tool(database) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from modules.ai_chat.tools_reminder import reminder
+
+    await database.migrate("ai_chat", MIGRATIONS)
+    store = MemoryStore(database)
+    guild = type("Guild", (), {"id": 1})()
+    channel = type("Channel", (), {"id": 2})()
+    user = type("User", (), {"id": 3})()
+    when = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+    created = json.loads(
+        await reminder(
+            "create",
+            memory=store,
+            guild=guild,
+            channel=channel,
+            user=user,
+            text="boire du thé",
+            when=when,
+        )
+    )
+    assert created["id"] > 0
+    listed = json.loads(
+        await reminder("list", memory=store, guild=guild, channel=channel, user=user)
+    )
+    assert listed["reminders"][0]["text"] == "boire du thé"
+    cancelled = json.loads(
+        await reminder(
+            "cancel",
+            memory=store,
+            guild=guild,
+            channel=channel,
+            user=user,
+            reminder_id=created["id"],
+        )
+    )
+    assert cancelled["cancelled"] is True
+
+
+async def test_server_lookup_tools(database) -> None:
+    from modules.ai_chat.tools_server import (
+        custom_command_lookup,
+        member_info,
+        server_stats,
+        tag_lookup,
+        ticket_lookup,
+    )
+    from modules.custom.migrations import MIGRATIONS as CUSTOM_MIGRATIONS
+    from modules.custom.repository import CustomRepository
+    from modules.stats.migrations import MIGRATIONS as STATS_MIGRATIONS
+    from modules.tags.migrations import MIGRATIONS as TAGS_MIGRATIONS
+    from modules.tags.repository import TagRepository
+    from modules.tickets.migrations import MIGRATIONS as TICKETS_MIGRATIONS
+    from modules.tickets.repository import TicketRepository
+
+    await database.migrate("stats", STATS_MIGRATIONS)
+    await database.migrate("tickets", TICKETS_MIGRATIONS)
+    await database.migrate("tags", TAGS_MIGRATIONS)
+    await database.migrate("custom", CUSTOM_MIGRATIONS)
+    await TagRepository(database).create(1, "regles", "Pas de spam", 2)
+    await CustomRepository(database).add_command(1, "site", "https://example.com", 2)
+    await TicketRepository(database).create(1, 10, 2, 1)
+
+    class Role:
+        name = "Membre"
+
+    class Member:
+        id = 2
+        name = "alice"
+        display_name = "Alice"
+        bot = False
+        status = "online"
+        joined_at = None
+        created_at = __import__("datetime").datetime.now(__import__("datetime").UTC)
+        roles = [Role()]  # noqa: RUF012
+
+    member = Member()
+
+    class Guild:
+        id = 1
+        member_count = 3
+        text_channels = []  # noqa: RUF012
+        voice_channels = []  # noqa: RUF012
+        roles = []  # noqa: RUF012
+        premium_subscription_count = 0
+        members = [member]  # noqa: RUF012
+
+        def get_member(self, user_id):
+            return member if user_id == member.id else None
+
+    class Bot:
+        pass
+
+    bot = Bot()
+    bot.db = database
+    guild = Guild()
+    channel = type("Channel", (), {"id": 10})()
+    user = type("User", (), {"id": 2})()
+    stats = json.loads(await server_stats(bot, guild))
+    assert stats["current"]["members"] == 3
+    tickets = json.loads(await ticket_lookup(bot, guild, channel, user, "current"))
+    assert tickets["ticket"]["number"] == 1
+    tags = json.loads(await tag_lookup(bot, guild, "regles"))
+    assert tags["content"] == "Pas de spam"
+    commands = json.loads(await custom_command_lookup(bot, guild, "site"))
+    assert commands["response"] == "https://example.com"
+    members = json.loads(await member_info(guild, "2"))
+    assert members["results"][0]["display_name"] == "Alice"
+
+
+async def test_thread_summary_and_translate() -> None:
+    from modules.ai_chat.client import ChatResult
+    from modules.ai_chat.tools_thread import thread_summary, translate
+
+    class Processor:
+        async def summarize(self, scope, guild_id, limit=30):
+            return f"summary:{scope}:{guild_id}:{limit}"
+
+    class Guild:
+        id = 1
+
+    class Channel:
+        id = 10
+
+    summary = json.loads(await thread_summary(Processor(), Guild(), Channel(), 12))
+    assert "summary:" in summary["summary"]
+
+    class Client:
+        async def chat(self, messages, *, model=None, tools=None):
+            return ChatResult(content="Bonjour")
+
+    translated = json.loads(await translate(Client(), "Hello", "français"))
+    assert translated["translation"] == "Bonjour"
+
+
+async def test_reminder_service_delivers_due(database) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from modules.ai_chat.reminders import ReminderService
+
+    await database.migrate("ai_chat", MIGRATIONS)
+    store = MemoryStore(database)
+    await store.add_reminder(
+        1,
+        2,
+        3,
+        "boire du thé",
+        (datetime.now(UTC) - timedelta(minutes=1)).isoformat(),
+    )
+
+    class Channel:
+        def __init__(self):
+            self.sent = []
+
+        async def send(self, content, allowed_mentions=None):
+            self.sent.append(content)
+
+    channel = Channel()
+
+    class Bot:
+        def get_channel(self, channel_id):
+            return channel
+
+    service = ReminderService(Bot(), store)
+    assert await service.deliver_due() == 1
+    assert "boire du thé" in channel.sent[0]
+    assert await store.list_reminders(1, 3) == []

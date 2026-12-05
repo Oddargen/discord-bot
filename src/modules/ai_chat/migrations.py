@@ -79,4 +79,21 @@ MIGRATIONS = [
             ON ai_chat_knowledge (guild_id, id);
         """,
     ),
+    Migration(
+        version=3,
+        statements="""
+        CREATE TABLE IF NOT EXISTS ai_chat_reminders (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            guild_id INTEGER NOT NULL,
+            channel_id INTEGER NOT NULL,
+            user_id INTEGER NOT NULL,
+            text TEXT NOT NULL,
+            due_at TEXT NOT NULL,
+            delivered INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+        CREATE INDEX IF NOT EXISTS idx_ai_chat_reminders_due
+            ON ai_chat_reminders (delivered, due_at);
+        """,
+    ),
 ]
