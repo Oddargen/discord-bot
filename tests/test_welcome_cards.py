@@ -8,7 +8,8 @@ from PIL import Image
 
 from modules.welcome.card import TEMPLATES, _clean_message, render_card
 from modules.welcome.cog import WelcomeCog
-from modules.welcome.repository import WelcomeConfig
+from modules.welcome.migrations import MIGRATIONS
+from modules.welcome.repository import WelcomeConfig, WelcomeRepository
 from modules.welcome.views import WelcomePanelView
 
 
@@ -73,6 +74,9 @@ class _BrokenAvatar:
 
 
 class _FakeChannel:
+    id = 10
+    mention = "#welcome"
+
     def __init__(self) -> None:
         self.sent: list[dict] = []
 
@@ -130,3 +134,35 @@ async def test_render_failure_falls_back_to_text(monkeypatch) -> None:
 def test_raw_discord_mentions_are_cleaned_for_cards() -> None:
     assert _clean_message("Welcome <@1123534156626939945>!", "Yerminator") == "Welcome @Yerminator!"
     assert _clean_message("Ping <@&42> in <#7>", "Yerminator") == "Ping @role in #channel"
+
+
+class _FakeResponse:
+    def __init__(self) -> None:
+        self.sent: dict = {}
+
+    async def send_message(self, **kwargs) -> None:
+        self.sent = kwargs
+
+
+class _FakeInteraction:
+    def __init__(self, channel: _FakeChannel) -> None:
+        self.guild = _FakeGuild(channel)
+        self.guild_id = 1
+        self.user = _FakeMember(self.guild)
+        self.channel = channel
+        self.response = _FakeResponse()
+
+
+async def test_setup_configures_a_card_in_one_step(database) -> None:
+    channel = _FakeChannel()
+    interaction = _FakeInteraction(channel)
+    await database.migrate("welcome", MIGRATIONS)
+    cog = WelcomeCog.__new__(WelcomeCog)
+    cog.repo = WelcomeRepository(database)
+    await WelcomeCog.setup.callback(cog, interaction, "welcome", None, "minimal", None)
+    config = await cog.repo.get(1)
+    assert config is not None
+    assert config.channel_id == 10
+    assert config.template == "minimal"
+    assert config.enabled is True
+    assert interaction.response.sent["file"].filename == "welcome.png"

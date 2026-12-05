@@ -148,6 +148,54 @@ class WelcomeCog(ModuleCog):
         )
         await interaction.response.send_message(embed=view.build_embed(), view=view, ephemeral=True)
 
+    @welcome.command(name="setup", description="Configures a card in one step.")
+    @app_commands.describe(
+        event="Which message to configure",
+        channel="Channel where the card is sent (defaults to this channel)",
+        style="Card colour theme",
+        message=f"Optional message. Variables: {PLACEHOLDERS}",
+    )
+    @app_commands.choices(
+        event=[
+            app_commands.Choice(name="Arrivée", value="welcome"),
+            app_commands.Choice(name="Départ", value="leave"),
+            app_commands.Choice(name="Boost", value="boost"),
+        ],
+        style=[
+            app_commands.Choice(name=label, value=value) for value, label in TEMPLATE_LABELS.items()
+        ],
+    )
+    @app_commands.default_permissions(manage_guild=True)
+    @app_commands.checks.has_permissions(manage_guild=True)
+    async def setup(
+        self,
+        interaction: discord.Interaction,
+        event: str = "welcome",
+        channel: discord.TextChannel | None = None,
+        style: str = "aurora",
+        message: str | None = None,
+    ) -> None:
+        if interaction.guild is None:
+            raise UserError("This command can only be used in a server.")
+        target = channel or interaction.channel
+        if target is None or not hasattr(target, "send"):
+            raise UserError("Choose a text channel where the card should be sent.")
+        text = message or DEFAULT_MESSAGES.get(event, DEFAULT_MESSAGE)
+        if len(text) > 1500:
+            raise UserError("The message cannot exceed 1500 characters.")
+        if style not in TEMPLATES:
+            style = "aurora"
+        await self.save_panel(interaction.guild.id, event, target.id, text, style)
+        data = await self.render_preview(interaction.guild, interaction.user, event, style, text)
+        file = discord.File(BytesIO(data), filename=f"{event}.png")
+        embed = embeds.success(
+            "Carte configurée",
+            f"Type: **{event}**\nSalon: {target.mention}\nStyle: **{TEMPLATE_LABELS[style]}**\n\n"
+            "Tu peux ajuster le texte avec `/welcome panel`.",
+        )
+        embed.set_image(url=f"attachment://{event}.png")
+        await interaction.response.send_message(embed=embed, file=file, ephemeral=True)
+
     @leave.command(name="set", description="Sets the leave channel and message.")
     @app_commands.describe(
         channel="Channel where the message is sent",

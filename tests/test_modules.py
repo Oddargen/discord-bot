@@ -109,7 +109,7 @@ async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
     cases = groups["case"]
     assert {"view", "history", "reason"} <= {child.name for child in cases.commands}
     welcome = groups["welcome"]
-    assert {"set", "disable", "show", "leave", "boost", "panel"} <= {
+    assert {"setup", "set", "disable", "show", "leave", "boost", "panel"} <= {
         child.name for child in welcome.commands
     }
     assert {"setup", "disable", "status", "rename"} <= {

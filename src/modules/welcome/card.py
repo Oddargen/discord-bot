@@ -6,7 +6,7 @@ import re
 from io import BytesIO
 from pathlib import Path
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps
+from PIL import Image, ImageDraw, ImageFont, ImageOps
 
 CARD_WIDTH = 900
 CARD_HEIGHT = 300
@@ -126,29 +126,6 @@ def _gradient(top: str, bottom: str) -> Image.Image:
     return image
 
 
-def _soft_glow(template: str, palette: dict[str, str | bool]) -> Image.Image:
-    width, height = CARD_WIDTH * _SCALE, CARD_HEIGHT * _SCALE
-    layer = Image.new("RGBA", (width, height), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(layer)
-    accent = _rgb(str(palette["accent"]))
-    accent2 = _rgb(str(palette["accent2"]))
-
-    if template == "aurora":
-        draw.ellipse(_box(520, -150, 1020, 250), fill=(*accent, 90))
-        draw.ellipse(_box(-180, 150, 430, 520), fill=(*accent2, 60))
-    elif template == "sunset":
-        draw.ellipse(_box(560, -160, 1030, 220), fill=(*accent, 85))
-        draw.ellipse(_box(-160, 180, 400, 540), fill=(*accent2, 55))
-    elif template == "minimal":
-        draw.ellipse(_box(560, -170, 1030, 240), fill=(*accent, 28))
-        draw.ellipse(_box(-180, 170, 390, 530), fill=(*accent2, 20))
-    else:
-        draw.ellipse(_box(600, -170, 1040, 220), fill=(*accent, 70))
-        draw.ellipse(_box(-170, 180, 390, 540), fill=(*accent2, 60))
-
-    return layer.filter(ImageFilter.GaussianBlur(_p(52)))
-
-
 def _fit_text(
     draw: ImageDraw.ImageDraw,
     text: str,
@@ -266,78 +243,56 @@ def render_card(
     template = template if template in _PALETTES else "aurora"
 
     image = _gradient(str(palette["top"]), str(palette["bottom"])).convert("RGBA")
-    image = Image.alpha_composite(image, _soft_glow(template, palette))
     draw = ImageDraw.Draw(image)
-
-    shadow = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        _box(28, 34, 872, 302), radius=_p(30), fill=(0, 0, 0, 115)
-    )
-    image = Image.alpha_composite(image, shadow.filter(ImageFilter.GaussianBlur(_p(12))))
-    draw = ImageDraw.Draw(image)
-    draw.rounded_rectangle(
-        _box(24, 24, 876, 276),
-        radius=_p(28),
-        fill=str(palette["card"]),
-        outline=str(palette["edge"]),
-        width=_p(1),
-    )
 
     accent_rgb = _rgb(str(palette["accent"]))
-    avatar_size = _p(132)
+    avatar_size = _p(120)
     avatar_image = _avatar(avatar, member_name, accent_rgb, avatar_size)
-    image.paste(avatar_image, (_p(58), _p(84)), avatar_image)
+    image.paste(avatar_image, (_p(52), _p(90)), avatar_image)
     draw.ellipse(
-        _box(55, 81, 55 + 132 + 6, 81 + 132 + 6),
+        _box(50, 88, 50 + 120 + 4, 88 + 120 + 4),
         outline=str(palette["accent"]),
-        width=_p(3),
+        width=_p(2),
     )
 
-    name_font = _font(_p(36), bold=True)
-    tag_font = _font(_p(17))
+    name_font = _font(_p(34), bold=True)
+    tag_font = _font(_p(16))
     message_font = _font(_p(19))
-    footer_font = _font(_p(16))
-    badge_font = _font(_p(14), bold=True)
+    footer_font = _font(_p(15))
+    event_font = _font(_p(12), bold=True)
 
-    name = _fit_text(draw, member_name, name_font, _p(520))
-    draw.text((_p(242), _p(64)), name, font=name_font, fill=str(palette["text"]))
+    name = _fit_text(draw, member_name, name_font, _p(600))
+    draw.text((_p(210), _p(68)), name, font=name_font, fill=str(palette["text"]))
     draw.text(
-        (_p(244), _p(112)),
-        _fit_text(draw, f"@{member_tag}", tag_font, _p(500)),
+        (_p(212), _p(110)),
+        _fit_text(draw, f"@{member_tag}", tag_font, _p(600)),
         font=tag_font,
         fill=str(palette["muted"]),
     )
 
-    draw.rounded_rectangle(_box(242, 154, 246, 232), radius=_p(2), fill=str(palette["accent"]))
-    lines = _wrap(draw, _clean_message(message, member_name), message_font, _p(570), 3)
-    y = _p(150)
+    draw.rounded_rectangle(_box(212, 148, 254, 151), radius=_p(1), fill=str(palette["accent"]))
+    lines = _wrap(draw, _clean_message(message, member_name), message_font, _p(610), 3)
+    y = _p(160)
     for line in lines:
-        draw.text((_p(262), y), line, font=message_font, fill=str(palette["text"]))
+        draw.text((_p(212), y), line, font=message_font, fill=str(palette["text"]))
         y += _p(28)
 
+    draw.line(_box(52, 248, 848, 248), fill=str(palette["edge"]), width=_p(1))
     footer = f"{guild_name}  ·  {member_count:,} members"
     draw.text(
-        (_p(58), _p(250)),
-        _fit_text(draw, footer, footer_font, _p(760)),
+        (_p(52), _p(262)),
+        _fit_text(draw, footer, footer_font, _p(700)),
         font=footer_font,
         fill=str(palette["muted"]),
     )
 
     label = _EVENT_LABELS.get(kind, "WELCOME")
-    badge_color = str(palette["accent"]) if kind == "welcome" else str(palette["accent2"])
-    badge_width = int(draw.textlength(label, font=badge_font)) + _p(28)
-    badge_right = _p(854)
-    badge_left = badge_right - badge_width
-    draw.rounded_rectangle(
-        (badge_left, _p(48), badge_right, _p(80)),
-        radius=_p(16),
-        fill=badge_color,
-    )
+    label_width = draw.textlength(label, font=event_font)
     draw.text(
-        (badge_left + _p(14), _p(57)),
+        (_p(848) - int(label_width), _p(36)),
         label,
-        font=badge_font,
-        fill=str(palette["badge_text"]),
+        font=event_font,
+        fill=str(palette["accent"]),
     )
 
     output = BytesIO()

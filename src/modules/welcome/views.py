@@ -94,7 +94,7 @@ class WelcomePanelView(discord.ui.View):
         self.add_item(kind)
 
         template = discord.ui.Select(
-            placeholder="Modèle de carte",
+            placeholder="Style",
             row=1,
             options=[
                 discord.SelectOption(
@@ -120,8 +120,7 @@ class WelcomePanelView(discord.ui.View):
         self.add_item(channel)
 
         edit = discord.ui.Button(
-            label="Modifier le texte",
-            emoji="✏️",
+            label="Texte",
             style=discord.ButtonStyle.primary,
             row=3,
         )
@@ -130,7 +129,6 @@ class WelcomePanelView(discord.ui.View):
 
         preview = discord.ui.Button(
             label="Aperçu",
-            emoji="👁️",
             style=discord.ButtonStyle.secondary,
             row=3,
         )
@@ -139,7 +137,6 @@ class WelcomePanelView(discord.ui.View):
 
         save = discord.ui.Button(
             label="Enregistrer",
-            emoji="💾",
             style=discord.ButtonStyle.success,
             row=3,
         )
@@ -148,7 +145,6 @@ class WelcomePanelView(discord.ui.View):
 
         disable = discord.ui.Button(
             label="Désactiver",
-            emoji="🚫",
             style=discord.ButtonStyle.danger,
             row=3,
         )
@@ -158,12 +154,12 @@ class WelcomePanelView(discord.ui.View):
     def build_embed(self) -> discord.Embed:
         channel = f"<#{self.channel_id}>" if self.channel_id else "non configuré"
         result = embeds.info(
-            "Éditeur de cartes",
-            "Choisis le type, le modèle et le salon, puis modifie le texte. "
-            "Rien n'est sauvegardé avant **Enregistrer**.",
+            "Éditeur de carte",
+            "Choisis le type, le style et le salon. Rien n'est sauvegardé avant "
+            "**Enregistrer**. Raccourci : `/welcome setup`.",
         )
         result.add_field(name="Type", value=KIND_LABELS[self.kind], inline=True)
-        result.add_field(name="Modèle", value=TEMPLATE_LABELS[self.template], inline=True)
+        result.add_field(name="Style", value=TEMPLATE_LABELS[self.template], inline=True)
         result.add_field(name="Salon", value=channel, inline=True)
         result.add_field(name="État", value="activé" if self.enabled else "désactivé", inline=True)
         result.add_field(
