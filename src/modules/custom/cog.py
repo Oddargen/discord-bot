@@ -47,7 +47,7 @@ class CustomCog(ModuleCog):
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
 
-    @customcommand.command(name="add", description="Create or replace a custom command.")
+    @customcommand.command(name="add", description="Create a custom command.")
     @app_commands.describe(
         name="Command name without the prefix (letters, digits, _ and -)",
         response="Response text; {user}, {name}, {server} and {channel} are available",

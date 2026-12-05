@@ -38,6 +38,21 @@ def _font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFon
     return ImageFont.load_default()
 
 
+def _text(
+    draw: ImageDraw.ImageDraw,
+    xy: tuple[float, float],
+    text: str,
+    *,
+    font: ImageFont.FreeTypeFont | ImageFont.ImageFont,
+    fill: str,
+    anchor: str | None = None,
+) -> None:
+    try:
+        draw.text(xy, text, font=font, fill=fill, anchor=anchor)
+    except (TypeError, ValueError):
+        draw.text(xy, text, font=font, fill=fill)
+
+
 def _date(value: str) -> str:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
@@ -80,16 +95,16 @@ def render_growth(snapshots: Sequence[Snapshot], guild_name: str) -> bytes:
     small_font = _font(11)
     value_font = _font(13, bold=True)
 
-    draw.text((left, 22), "Member growth", font=title_font, fill=TEXT)
+    _text(draw, (left, 22), "Member growth", font=title_font, fill=TEXT)
     subtitle = f"{guild_name[:64]} · {len(snapshots)} snapshots"
-    draw.text((left, 56), subtitle, font=subtitle_font, fill=MUTED)
+    _text(draw, (left, 56), subtitle, font=subtitle_font, fill=MUTED)
 
     for index in range(5):
         ratio = index / 4
         value = int(low + (high - low) * ratio)
         y = top + plot_height - int(plot_height * ratio)
         draw.line((left, y, width - right, y), fill=GRID, width=1)
-        draw.text((left - 12, y), f"{value:,}", font=small_font, fill=MUTED, anchor="rm")
+        _text(draw, (left - 12, y), f"{value:,}", font=small_font, fill=MUTED, anchor="rm")
 
     points: list[tuple[int, int]] = []
     for index, snapshot in enumerate(snapshots):
@@ -111,7 +126,7 @@ def render_growth(snapshots: Sequence[Snapshot], guild_name: str) -> bytes:
     for index in label_indexes:
         x = points[index][0]
         label = _date(snapshots[index].captured_at)
-        draw.text((x, height - bottom + 18), label, font=small_font, fill=MUTED, anchor="mm")
+        _text(draw, (x, height - bottom + 18), label, font=small_font, fill=MUTED, anchor="mm")
 
     badge = f"{values[-1]:,} members"
     box = draw.textbbox((0, 0), badge, font=value_font)
@@ -123,7 +138,8 @@ def render_growth(snapshots: Sequence[Snapshot], guild_name: str) -> bytes:
         radius=10,
         fill=ACCENT_SOFT,
     )
-    draw.text(
+    _text(
+        draw,
         (badge_x + 11, 22 + badge_height / 2),
         badge,
         font=value_font,
