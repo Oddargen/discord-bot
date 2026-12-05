@@ -190,13 +190,16 @@ def _avatar(
     draw.ellipse((0, 0, size - 1, size - 1), fill=(*accent, 255))
     font = _font(size // 3, bold=True)
     label = _initials(name)
-    draw.text(
-        (size / 2, size / 2),
-        label,
-        font=font,
-        fill=(255, 255, 255, 255),
-        anchor="mm",
-    )
+    try:
+        draw.text(
+            (size / 2, size / 2),
+            label,
+            font=font,
+            fill=(255, 255, 255, 255),
+            anchor="mm",
+        )
+    except (TypeError, ValueError):
+        draw.text((size / 3, size / 3), label, font=font, fill=(255, 255, 255, 255))
     return image
 
 
