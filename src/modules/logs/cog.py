@@ -203,6 +203,104 @@ class LogsCog(ModuleCog):
         await self._send(log_channel, result)
 
     @commands.Cog.listener()
+    async def on_bulk_message_delete(self, messages: list[discord.Message]) -> None:
+        if not messages or messages[0].guild is None:
+            return
+        channel = await self._channel(messages[0].guild)
+        if channel is None or messages[0].channel.id == channel.id:
+            return
+        result = self._embed(
+            "Messages bulk deleted",
+            f"**{len(messages)}** message(s) in {messages[0].channel.mention}",
+            embeds.COLOR_ERROR,
+        )
+        result.add_field(
+            name="Authors",
+            value=", ".join(
+                sorted({f"{message.author} (`{message.author.id}`)" for message in messages})
+            )[:1024],
+        )
+        await self._send(channel, result)
+
+    @commands.Cog.listener()
+    async def on_guild_channel_update(
+        self, before: discord.abc.GuildChannel, after: discord.abc.GuildChannel
+    ) -> None:
+        channel = await self._channel(after.guild)
+        if channel is None or after.id == channel.id:
+            return
+        changes: list[str] = []
+        if before.name != after.name:
+            changes.append(f"Name: `{before.name}` → `{after.name}`")
+        if getattr(before, "topic", None) != getattr(after, "topic", None):
+            changes.append("Topic changed")
+        if getattr(before, "nsfw", None) != getattr(after, "nsfw", None):
+            changes.append(
+                f"NSFW: `{getattr(before, 'nsfw', None)}` → `{getattr(after, 'nsfw', None)}`"
+            )
+        if getattr(before, "slowmode_delay", None) != getattr(after, "slowmode_delay", None):
+            changes.append(
+                f"Slowmode: `{getattr(before, 'slowmode_delay', 0)}s` → "
+                f"`{getattr(after, 'slowmode_delay', 0)}s`"
+            )
+        if getattr(before, "category_id", None) != getattr(after, "category_id", None):
+            changes.append("Category changed")
+        if before.overwrites != after.overwrites:
+            changes.append("Permission overwrites changed")
+        if not changes:
+            return
+        result = self._embed(
+            "Channel updated",
+            f"{after.mention} (`{after.id}`)\n" + "\n".join(changes),
+            embeds.COLOR_WARNING,
+        )
+        await self._send(channel, result)
+
+    @commands.Cog.listener()
+    async def on_thread_create(self, thread: discord.Thread) -> None:
+        channel = await self._channel(thread.guild)
+        if channel is None:
+            return
+        parent = thread.parent.mention if thread.parent else "?"
+        result = self._embed(
+            "Thread created",
+            f"{thread.mention} (`{thread.id}`) in {parent}",
+            embeds.COLOR_SUCCESS,
+        )
+        await self._send(channel, result)
+
+    @commands.Cog.listener()
+    async def on_thread_delete(self, thread: discord.Thread) -> None:
+        channel = await self._channel(thread.guild)
+        if channel is None:
+            return
+        result = self._embed(
+            "Thread deleted", f"`{thread.name}` (`{thread.id}`)", embeds.COLOR_ERROR
+        )
+        await self._send(channel, result)
+
+    @commands.Cog.listener()
+    async def on_thread_update(self, before: discord.Thread, after: discord.Thread) -> None:
+        channel = await self._channel(after.guild)
+        if channel is None:
+            return
+        changes: list[str] = []
+        if before.name != after.name:
+            changes.append(f"Name: `{before.name}` → `{after.name}`")
+        if before.archived != after.archived:
+            changes.append(f"Archived: `{before.archived}` → `{after.archived}`")
+        if before.locked != after.locked:
+            changes.append(f"Locked: `{before.locked}` → `{after.locked}`")
+        if not changes:
+            return
+        await self._send(
+            channel,
+            self._embed(
+                "Thread updated", f"{after.mention}\n" + "\n".join(changes), embeds.COLOR_WARNING
+            ),
+        )
+
+    @commands.Cog.listener()
     async def on_guild_role_create(self, role: discord.Role) -> None:
         channel = await self._channel(role.guild)
         if channel is None:

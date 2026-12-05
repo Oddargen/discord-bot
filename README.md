@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-115%20passed-3fb950" alt="Tests: 115 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-150%20passed-3fb950" alt="Tests: 150 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -29,7 +29,9 @@ know anything about features, so adding one never means editing the core.
 - **SQLite persistence** with per-module migrations applied at load time.
 - **Consistent UX**: shared embeds, centralized error handling, English-only code and docs.
 - **Support desk**: ticket forms, private channels, claims, HTML transcripts and staff stats.
-- **Growth tracking**: periodic member snapshots and PNG growth charts.
+- **Automod**: anti-spam, invite, link, mention and caps filters with role/channel exemptions.
+- **Lockdown**: `/lock-channel` and `/lock-server` restrict talking to administrators.
+- **Growth tracking**: periodic member snapshots, PNG charts and invite attribution.
 - **Voice utilities**: join-to-create temporary voice channels with automatic cleanup.
 - **Custom replies**: per-server custom commands and message autoresponders.
 - **Production ready**: Docker image, structured logging, graceful shutdown on SIGTERM.
@@ -40,15 +42,16 @@ know anything about features, so adding one never means editing the core.
 | Module | Commands | Description |
 | --- | --- | --- |
 | `meta` | `/ping` `/uptime` `/about` `/help` | Bot information and help grouped by module |
-| `moderation` | `/purge` `/kick` `/ban` `/unban` `/timeout` `/untimeout` `/warn` `/warnings` `/clearwarnings` `/modlog` | Moderation with per-guild warnings and an optional mod log |
+| `moderation` | `/purge` `/kick` `/ban` `/unban` `/timeout` `/untimeout` `/warn` `/warnings` `/clearwarnings` `/modlog` `/case view\|history\|reason` `/lock-channel` `/unlock-channel` `/lock-server` `/unlock-server` `/slowmode` `/nick` | Moderation with warnings, case history, channel controls and restorable lockdowns |
+| `automod` | `/automod status\|enable\|disable\|config\|raid\|log` `/automod exempt channel\|role` | Spam, invite, link, mention and caps filters with per-channel/role exemptions |
 | `tags` | `/tag create` `/tag get` `/tag list` `/tag info` `/tag delete` | Reusable snippets stored per server |
-| `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
+| `welcome` | `/welcome set\|disable\|show` `/welcome leave set\|disable\|show` `/welcome boost set\|disable\|show` | Welcome, leave and boost messages |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
 | `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 16 tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
-| `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
-| `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
+| `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, bulk deletes, members, roles, channels, threads and voice |
+| `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` `/stats invites` `/stats topinvites` `/stats voice` | Server, member and channel information, growth charts, invite attribution and live voice activity |
 | `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
 | `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
 | `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
@@ -75,6 +78,7 @@ know anything about features, so adding one never means editing the core.
 │   └── modules/
 │       ├── meta/
 │       ├── moderation/
+│       ├── automod/
 │       ├── tags/
 │       ├── welcome/
 │       ├── monitor/
@@ -99,11 +103,13 @@ know anything about features, so adding one never means editing the core.
 2. In **Bot**, copy the token and reset it if it was ever shared.
 3. Still in **Bot**, enable **Message Content Intent** (needed for mention prefix commands).
    **Server Members Intent** is optional: enable it if you want the `welcome` module's
-   join messages. The bot reads the application flags and requests only the intents you
-   have enabled, so no extra configuration is needed.
+   join/leave/boost messages, invite attribution and raid watch. The bot reads the
+   application flags and requests only the intents you have enabled, so no extra
+   configuration is needed.
 4. In **OAuth2 > URL Generator**, select the `bot` and `applications.commands` scopes and
    grant at least: View Channels, Send Messages, Embed Links, Read Message History,
-   Manage Messages, Kick Members, Ban Members, Moderate Members and Manage Server.
+   Manage Messages, Manage Channels, Manage Nicknames, Kick Members, Ban Members,
+   Moderate Members and Manage Server.
 
 Invite the bot with the generated URL.
 
@@ -266,7 +272,32 @@ then the channel or role; every change is saved immediately in the shared
 
 The `logs` module needs the **Server Members Intent** for join and leave
 events; enable it in the Discord developer portal if you want them. Message,
-channel, role and voice events work without it.
+channel, role, thread and voice events work without it.
+
+## Automod and raid mode
+
+`/automod` is disabled per server until `/automod enable`. It can delete spam,
+Discord invites, other links, mass mentions and excessive caps. Configure the
+filters and limits with `/automod config`; `/automod log #channel` records every
+action. Channels and roles can be exempted with `/automod exempt channel` and
+`/automod exempt role`; members with Manage Messages or Administrator are always
+exempt.
+
+`/automod raid on` enables automod, tightens spam/mention/caps limits and logs
+joins from accounts younger than seven days. It does not auto-kick: review the
+raid-watch alerts and use `/lock-server` if the server needs to be silenced.
+
+## Moderation cases and lockdowns
+
+Every kick, ban, timeout, warning and channel action gets a per-server case
+number. `/case view` shows one case, `/case history` lists recent cases and
+`/case reason` edits the reason (and the linked warning). Warnings display their
+case number.
+
+`/lock-channel` denies Send Messages to everyone except administrators in one
+channel; `/unlock-channel` restores the previous overwrites. `/lock-server` does
+the same for every text channel and `/unlock-server` restores the snapshots.
+The snapshots are stored in SQLite, so an unlock still works after a restart.
 
 ## Tickets
 

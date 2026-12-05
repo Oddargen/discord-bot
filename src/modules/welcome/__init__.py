@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 MODULE = ModuleMetadata(
     name="welcome",
-    description="Welcome messages for new members",
+    description="Welcome, leave and boost messages",
     requires_database=True,
 )
 

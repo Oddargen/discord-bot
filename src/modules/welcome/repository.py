@@ -1,4 +1,4 @@
-"""Persistence for per-server welcome settings."""
+"""Persistence for per-server welcome, leave and boost settings."""
 
 from __future__ import annotations
 
@@ -19,8 +19,35 @@ class WelcomeRepository:
         self.db = database
 
     async def get(self, guild_id: int) -> WelcomeConfig | None:
+        return await self._get("welcome_config", guild_id)
+
+    async def set(self, guild_id: int, channel_id: int, message: str) -> None:
+        await self._set("welcome_config", guild_id, channel_id, message)
+
+    async def disable(self, guild_id: int) -> bool:
+        return await self._disable("welcome_config", guild_id)
+
+    async def get_leave(self, guild_id: int) -> WelcomeConfig | None:
+        return await self._get("welcome_leave_config", guild_id)
+
+    async def set_leave(self, guild_id: int, channel_id: int, message: str) -> None:
+        await self._set("welcome_leave_config", guild_id, channel_id, message)
+
+    async def disable_leave(self, guild_id: int) -> bool:
+        return await self._disable("welcome_leave_config", guild_id)
+
+    async def get_boost(self, guild_id: int) -> WelcomeConfig | None:
+        return await self._get("welcome_boost_config", guild_id)
+
+    async def set_boost(self, guild_id: int, channel_id: int, message: str) -> None:
+        await self._set("welcome_boost_config", guild_id, channel_id, message)
+
+    async def disable_boost(self, guild_id: int) -> bool:
+        return await self._disable("welcome_boost_config", guild_id)
+
+    async def _get(self, table: str, guild_id: int) -> WelcomeConfig | None:
         row = await self.db.fetchone(
-            "SELECT channel_id, message, enabled FROM welcome_config WHERE guild_id = ?",
+            f"SELECT channel_id, message, enabled FROM {table} WHERE guild_id = ?",
             (guild_id,),
         )
         if row is None:
@@ -31,10 +58,10 @@ class WelcomeRepository:
             enabled=bool(row["enabled"]),
         )
 
-    async def set(self, guild_id: int, channel_id: int, message: str) -> None:
+    async def _set(self, table: str, guild_id: int, channel_id: int, message: str) -> None:
         await self.db.execute(
-            """
-            INSERT INTO welcome_config (guild_id, channel_id, message, enabled)
+            f"""
+            INSERT INTO {table} (guild_id, channel_id, message, enabled)
             VALUES (?, ?, ?, 1)
             ON CONFLICT(guild_id) DO UPDATE SET
                 channel_id = excluded.channel_id,
@@ -44,9 +71,9 @@ class WelcomeRepository:
             (guild_id, channel_id, message),
         )
 
-    async def disable(self, guild_id: int) -> bool:
+    async def _disable(self, table: str, guild_id: int) -> bool:
         cursor = await self.db.execute(
-            "UPDATE welcome_config SET enabled = 0 WHERE guild_id = ? AND enabled = 1",
+            f"UPDATE {table} SET enabled = 0 WHERE guild_id = ? AND enabled = 1",
             (guild_id,),
         )
         return cursor.rowcount > 0

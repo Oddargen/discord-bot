@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 MODULE = ModuleMetadata(
     name="stats",
-    description="Server statistics and a live member counter",
+    description="Server statistics, growth, invites and a live member counter",
     requires_database=True,
 )
 

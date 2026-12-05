@@ -25,6 +25,26 @@ async def test_snapshot_history_and_latest(database) -> None:
     assert await repo.latest(2) is None
 
 
+async def test_invite_tracking(database) -> None:
+    await database.migrate("stats", MIGRATIONS)
+    repo = StatsRepository(database)
+
+    assert await repo.invite_count(1, 42) == 0
+    await repo.add_invite_join(1, 100, 42, "abc")
+    await repo.add_invite_join(1, 101, 42, "abc")
+    await repo.add_invite_join(1, 102, 43, "def")
+
+    assert await repo.invite_count(1, 42) == 2
+    invited = await repo.invited_by(1, 100)
+    assert invited is not None
+    assert invited.inviter_id == 42
+    assert invited.code == "abc"
+    assert invited.joined_at.tzinfo is not None
+    assert len(await repo.recent_invites(1, 42)) == 2
+    assert await repo.top_inviters(1) == [(42, 2), (43, 1)]
+    assert await repo.invited_by(1, 999) is None
+
+
 async def test_growth_chart_is_png() -> None:
     snapshots = [
         Snapshot(1, 1, "2026-12-01 10:00:00", 10, 2, 1, 4, 0),

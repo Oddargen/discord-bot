@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 MODULE = ModuleMetadata(
     name="moderation",
-    description="Moderation tools: purge, kick, ban, timeout and warnings",
+    description="Moderation tools: cases, warnings, channel controls and lockdowns",
     requires_database=True,
 )
 

@@ -16,4 +16,22 @@ MIGRATIONS = [
         );
         """,
     ),
+    Migration(
+        version=2,
+        statements="""
+        CREATE TABLE IF NOT EXISTS welcome_leave_config (
+            guild_id INTEGER PRIMARY KEY,
+            channel_id INTEGER NOT NULL,
+            message TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1
+        );
+
+        CREATE TABLE IF NOT EXISTS welcome_boost_config (
+            guild_id INTEGER PRIMARY KEY,
+            channel_id INTEGER NOT NULL,
+            message TEXT NOT NULL,
+            enabled INTEGER NOT NULL DEFAULT 1
+        );
+        """,
+    ),
 ]

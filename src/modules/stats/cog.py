@@ -30,12 +30,14 @@ class StatsCog(ModuleCog):
         super().__init__(bot)
         self.settings = GuildSettings(bot.db)
         self.repo = StatsRepository(bot.db)
+        self._invites: dict[int, dict[str, int]] = {}
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
+        await self._refresh_invites()
         if not self.counter.is_running():
             self.counter.start()
         if not self.snapshot.is_running():
@@ -44,6 +46,60 @@ class StatsCog(ModuleCog):
     async def cog_unload(self) -> None:
         self.counter.cancel()
         self.snapshot.cancel()
+
+    async def _refresh_invites(self, guild: discord.Guild | None = None) -> None:
+        guilds = [guild] if guild is not None else list(self.bot.guilds)
+        for target in guilds:
+            try:
+                invites = await target.invites()
+            except (discord.Forbidden, discord.HTTPException):
+                logger.debug("Cannot read invites for guild %s", target.id, exc_info=True)
+                continue
+            self._invites[target.id] = {
+                invite.code: invite.uses or 0 for invite in invites if invite.code
+            }
+
+    async def _attribute_invite(self, member: discord.Member) -> None:
+        guild = member.guild
+        previous = self._invites.get(guild.id)
+        if previous is None:
+            await self._refresh_invites(guild)
+            previous = self._invites.get(guild.id, {})
+        try:
+            invites = await guild.invites()
+        except (discord.Forbidden, discord.HTTPException):
+            logger.debug("Cannot attribute invite for guild %s", guild.id, exc_info=True)
+            return
+        current = {invite.code: invite.uses or 0 for invite in invites if invite.code}
+        best = None
+        best_delta = 0
+        for invite in invites:
+            if not invite.code:
+                continue
+            delta = (invite.uses or 0) - previous.get(invite.code, 0)
+            if delta > best_delta:
+                best = invite
+                best_delta = delta
+        self._invites[guild.id] = current
+        if best is not None:
+            await self.repo.add_invite_join(
+                guild.id,
+                member.id,
+                best.inviter.id if best.inviter is not None else None,
+                best.code,
+            )
+
+    @commands.Cog.listener()
+    async def on_invite_create(self, invite: discord.Invite) -> None:
+        if invite.guild is None or invite.code is None:
+            return
+        self._invites.setdefault(invite.guild.id, {})[invite.code] = invite.uses or 0
+
+    @commands.Cog.listener()
+    async def on_invite_delete(self, invite: discord.Invite) -> None:
+        if invite.guild is None or invite.code is None:
+            return
+        self._invites.get(invite.guild.id, {}).pop(invite.code, None)
 
     @tasks.loop(minutes=10)
     async def counter(self) -> None:
@@ -99,6 +155,7 @@ class StatsCog(ModuleCog):
 
     @commands.Cog.listener()
     async def on_member_join(self, member: discord.Member) -> None:
+        await self._attribute_invite(member)
         await self._record_guild(member.guild)
 
     @commands.Cog.listener()
@@ -148,6 +205,71 @@ class StatsCog(ModuleCog):
                 result.add_field(name="Counter", value=counter_channel.mention, inline=True)
         result.set_footer(text=f"ID: {guild.id}")
         await interaction.response.send_message(embed=result)
+
+    @stats.command(name="invites", description="Show invite tracking for a member.")
+    @app_commands.describe(member="Member to inspect (defaults to you)")
+    async def invites(
+        self, interaction: discord.Interaction, member: discord.Member | None = None
+    ) -> None:
+        if interaction.guild is None:
+            return
+        target = member or interaction.user
+        count = await self.repo.invite_count(interaction.guild.id, target.id)
+        recent = await self.repo.recent_invites(interaction.guild.id, target.id, limit=5)
+        invited_by = await self.repo.invited_by(interaction.guild.id, target.id)
+        result = embeds.info(
+            f"Invites — {target}",
+            f"**{count}** member(s) joined with {target.mention}'s invites.",
+        )
+        if invited_by is not None:
+            inviter = f"<@{invited_by.inviter_id}>" if invited_by.inviter_id else "unknown"
+            result.add_field(name="Invited by", value=inviter, inline=True)
+            result.add_field(name="Code", value=f"`{invited_by.code or '?'}`", inline=True)
+        if recent:
+            result.add_field(
+                name="Recent joins",
+                value="\n".join(
+                    f"<@{entry.user_id}> — {discord.utils.format_dt(entry.joined_at, 'R')}"
+                    for entry in recent
+                ),
+                inline=False,
+            )
+        await interaction.response.send_message(embed=result)
+
+    @stats.command(name="topinvites", description="Show the top inviters.")
+    async def topinvites(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            return
+        rows = await self.repo.top_inviters(interaction.guild.id, limit=10)
+        if not rows:
+            await interaction.response.send_message(
+                embed=embeds.info("Top inviters", "No invite has been tracked yet."),
+                ephemeral=True,
+            )
+            return
+        lines = [
+            f"`#{index}` <@{user_id}> — **{count}** join(s)"
+            for index, (user_id, count) in enumerate(rows, start=1)
+        ]
+        await interaction.response.send_message(embed=embeds.info("Top inviters", "\n".join(lines)))
+
+    @stats.command(name="voice", description="Show current voice channel activity.")
+    async def voice(self, interaction: discord.Interaction) -> None:
+        if interaction.guild is None:
+            return
+        channels = [
+            (channel, len(channel.members))
+            for channel in interaction.guild.voice_channels
+            if channel.members
+        ]
+        total = sum(count for _, count in channels)
+        lines = [f"{channel.mention} — **{count}**" for channel, count in channels]
+        await interaction.response.send_message(
+            embed=embeds.info(
+                "Voice activity",
+                f"**{total}** member(s) in voice.\n\n" + ("\n".join(lines) or "No active channel."),
+            )
+        )
 
     @stats.command(name="growth", description="Show member growth over time.")
     @app_commands.describe(days="History window in days (7-90)")

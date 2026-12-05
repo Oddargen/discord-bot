@@ -13,8 +13,10 @@ from errors import ModuleError
 EXPECTED_TOP_LEVEL = {
     "about",
     "ai",
+    "automod",
     "autorole",
     "ban",
+    "case",
     "clearwarnings",
     "config",
     "embed",
@@ -23,14 +25,18 @@ EXPECTED_TOP_LEVEL = {
     "help",
     "kick",
     "leveling",
+    "lock-channel",
+    "lock-server",
     "logs",
     "modlog",
     "module",
     "monitor",
+    "nick",
     "ping",
     "purge",
     "reactionrole",
     "reminder",
+    "slowmode",
     "stats",
     "suggestion",
     "sync",
@@ -39,6 +45,8 @@ EXPECTED_TOP_LEVEL = {
     "ticket",
     "timeout",
     "unban",
+    "unlock-channel",
+    "unlock-server",
     "untimeout",
     "uptime",
     "utility",
@@ -68,6 +76,7 @@ async def test_all_modules_load(bot: DiscordBot) -> None:
     assert set(bot.loaded_modules) == {
         "admin",
         "ai_chat",
+        "automod",
         "config",
         "custom",
         "extras",
@@ -92,7 +101,17 @@ async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
     form = next(child for child in ticket.commands if child.name == "form")
     assert {"add", "remove", "list", "clear"} <= {child.name for child in form.commands}
     stats = groups["stats"]
-    assert "growth" in {child.name for child in stats.commands}
+    assert {"growth", "invites", "topinvites", "voice"} <= {child.name for child in stats.commands}
+    automod = groups["automod"]
+    assert {"status", "enable", "disable", "config", "raid", "log", "exempt"} <= {
+        child.name for child in automod.commands
+    }
+    cases = groups["case"]
+    assert {"view", "history", "reason"} <= {child.name for child in cases.commands}
+    welcome = groups["welcome"]
+    assert {"set", "disable", "show", "leave", "boost"} <= {
+        child.name for child in welcome.commands
+    }
     assert {"setup", "disable", "status", "rename"} <= {
         child.name for child in groups["tempvoice"].commands
     }
@@ -126,8 +145,13 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "guild_settings",
         "moderation_warnings",
         "moderation_config",
+        "moderation_cases",
+        "moderation_lock_state",
+        "moderation_lock_snapshots",
         "tags",
         "welcome_config",
+        "welcome_leave_config",
+        "welcome_boost_config",
         "autoroles",
         "levels",
         "leveling_config",
@@ -138,6 +162,7 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "giveaways",
         "giveaway_entries",
         "stats_snapshots",
+        "stats_invite_joins",
         "tempvoice_channels",
         "custom_commands",
         "autoresponders",
@@ -149,6 +174,9 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "ai_chat_summaries",
         "ai_chat_knowledge",
         "ai_chat_reminders",
+        "automod_config",
+        "automod_exempt_channels",
+        "automod_exempt_roles",
     } <= tables
 
 
