@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from datetime import datetime
 from io import BytesIO
@@ -11,6 +12,8 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 from modules.stats.repository import Snapshot
+
+logger = logging.getLogger(__name__)
 
 BACKGROUND = "#090c14"
 CARD = "#101422"
@@ -162,7 +165,60 @@ def _smooth(points: Sequence[tuple[float, float]], steps: int = 7) -> list[tuple
     return result
 
 
-def render_growth(
+def _draw_header(
+    draw: ImageDraw.ImageDraw,
+    *,
+    left: float,
+    right: float,
+    current: int,
+    first: int,
+    guild_name: str,
+    days: int | None,
+    snapshot_count: int,
+    scale: float = 1.0,
+) -> None:
+    kicker_font = _font(round(10 * scale), bold=True)
+    title_font = _font(round(30 * scale), bold=True)
+    subtitle_font = _font(round(13 * scale))
+    big_font = _font(round(38 * scale), bold=True)
+    pill_font = _font(round(12 * scale), bold=True)
+
+    _text(draw, (left, 34 * scale), "SERVER ANALYTICS", font=kicker_font, fill=ACCENT)
+    _text(draw, (left, 50 * scale), "Member growth", font=title_font, fill=TEXT)
+    window = f"last {days} days" if days is not None else f"{snapshot_count:,} snapshots"
+    subtitle = f"{guild_name[:48]} · {window} · {snapshot_count:,} snapshots"
+    _text(draw, (left, 88 * scale), subtitle, font=subtitle_font, fill=MUTED)
+
+    _text(draw, (right, 32 * scale), f"{current:,}", font=big_font, fill=TEXT, anchor="ra")
+    _text(draw, (right, 76 * scale), "members", font=subtitle_font, fill=MUTED, anchor="ra")
+
+    change = current - first
+    percent = (change / first * 100) if first else 0.0
+    change_text = f"{change:+,}  {percent:+.1f}%"
+    change_color = GREEN if change >= 0 else RED
+    box = draw.textbbox((0, 0), change_text, font=pill_font)
+    pill_width = box[2] - box[0] + 24 * scale
+    pill_height = box[3] - box[1] + 14 * scale
+    pill_x = right - pill_width
+    pill_y = 90 * scale
+    draw.rounded_rectangle(
+        (pill_x, pill_y, right, pill_y + pill_height),
+        radius=pill_height / 2,
+        fill="#16243a" if change >= 0 else "#2a1822",
+        outline=change_color,
+        width=max(1, round(scale)),
+    )
+    _text(
+        draw,
+        (pill_x + 12 * scale, pill_y + pill_height / 2),
+        change_text,
+        font=pill_font,
+        fill=change_color,
+        anchor="lm",
+    )
+
+
+def _render_growth_pillow(
     snapshots: Sequence[Snapshot],
     guild_name: str,
     days: int | None = None,
@@ -214,46 +270,16 @@ def render_growth(
         width=1,
     )
 
-    kicker_font = _font(10, bold=True)
-    title_font = _font(30, bold=True)
-    subtitle_font = _font(13)
-    big_font = _font(38, bold=True)
     label_font = _font(12)
-    pill_font = _font(12, bold=True)
-
-    _text(draw, (left, 34), "SERVER ANALYTICS", font=kicker_font, fill=ACCENT)
-    _text(draw, (left, 50), "Member growth", font=title_font, fill=TEXT)
-    window = f"last {days} days" if days is not None else f"{len(snapshots):,} snapshots"
-    subtitle = f"{guild_name[:48]} · {window} · {len(snapshots):,} snapshots"
-    _text(draw, (left, 88), subtitle, font=subtitle_font, fill=MUTED)
-
-    current = raw_values[-1]
-    _text(draw, (right, 32), f"{current:,}", font=big_font, fill=TEXT, anchor="ra")
-    _text(draw, (right, 76), "members", font=subtitle_font, fill=MUTED, anchor="ra")
-
-    change = current - raw_values[0]
-    percent = (change / raw_values[0] * 100) if raw_values[0] else 0.0
-    change_text = f"{change:+,}  {percent:+.1f}%"
-    change_color = GREEN if change >= 0 else RED
-    box = draw.textbbox((0, 0), change_text, font=pill_font)
-    pill_width = box[2] - box[0] + 24
-    pill_height = box[3] - box[1] + 14
-    pill_x = right - pill_width
-    pill_y = 90
-    draw.rounded_rectangle(
-        (pill_x, pill_y, right, pill_y + pill_height),
-        radius=pill_height / 2,
-        fill="#16243a" if change >= 0 else "#2a1822",
-        outline=change_color,
-        width=1,
-    )
-    _text(
+    _draw_header(
         draw,
-        (pill_x + 12, pill_y + pill_height / 2),
-        change_text,
-        font=pill_font,
-        fill=change_color,
-        anchor="lm",
+        left=left,
+        right=right,
+        current=raw_values[-1],
+        first=raw_values[0],
+        guild_name=guild_name,
+        days=days,
+        snapshot_count=len(snapshots),
     )
 
     for value in range(axis_low, axis_high + 1, step):
@@ -314,3 +340,116 @@ def render_growth(
     buffer = BytesIO()
     image.convert("RGB").save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()
+
+
+def _render_growth_xy(
+    snapshots: Sequence[Snapshot],
+    guild_name: str,
+    days: int | None = None,
+) -> bytes:
+    import xy
+
+    values = [snapshot.members for snapshot in snapshots]
+    parsed = [_parse(snapshot.captured_at) for snapshot in snapshots]
+    if all(stamp is not None for stamp in parsed):
+        xs: list[datetime | int] = parsed  # type: ignore[assignment]
+        axis_type = "time"
+        x_format = "%d %b"
+    else:
+        xs = list(range(len(snapshots)))
+        axis_type = "linear"
+        x_format = ",.0f"
+
+    axis_style = {
+        "axis_color": CARD_EDGE,
+        "tick_label_color": MUTED,
+        "tick_label_size": 12,
+        "label_color": MUTED,
+        "label_size": 12,
+        "grid_color": GRID,
+        "grid_width": 1,
+    }
+    chart = xy.line_chart(
+        xy.area(
+            xs,
+            values,
+            base=min(values),
+            color=ACCENT,
+            opacity=0.14,
+            line_color="transparent",
+            curve="smooth",
+        ),
+        xy.line(xs, values, color=ACCENT, width=3, curve="smooth"),
+        xy.scatter(
+            [xs[-1]],
+            [values[-1]],
+            color=TEXT,
+            size=10,
+            stroke=ACCENT,
+            stroke_width=2,
+        ),
+        xy.x_axis(
+            type_=axis_type,
+            format=x_format,
+            tick_count=4,
+            grid=False,
+            style=axis_style,
+        ),
+        xy.y_axis(tick_count=4, format=",.0f", grid=True, style=axis_style),
+        xy.theme(
+            background=CARD,
+            plot_background=CARD,
+            grid_color=GRID,
+            axis_color=CARD_EDGE,
+            text_color=MUTED,
+        ),
+        width=900,
+        height=440,
+        padding=(120, 30, 42, 60),
+    )
+
+    body = Image.open(BytesIO(chart.to_png(scale=2))).convert("RGBA")
+    width, height = body.size
+    scale = width / 900
+    image = Image.new("RGBA", (width, height), BACKGROUND)
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).rounded_rectangle(
+        (22 * scale, 22 * scale, width - 22 * scale, height - 22 * scale),
+        radius=24 * scale,
+        fill=255,
+    )
+    image.paste(body, (0, 0), mask)
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle(
+        (22 * scale, 22 * scale, width - 22 * scale, height - 22 * scale),
+        radius=24 * scale,
+        outline=CARD_EDGE,
+        width=max(1, round(scale)),
+    )
+    _draw_header(
+        draw,
+        left=70 * scale,
+        right=width - 52 * scale,
+        current=values[-1],
+        first=values[0],
+        guild_name=guild_name,
+        days=days,
+        snapshot_count=len(snapshots),
+        scale=scale,
+    )
+
+    buffer = BytesIO()
+    image.resize((900, 440), Image.LANCZOS).convert("RGB").save(buffer, format="PNG", optimize=True)
+    return buffer.getvalue()
+
+
+def render_growth(
+    snapshots: Sequence[Snapshot],
+    guild_name: str,
+    days: int | None = None,
+) -> bytes:
+    try:
+        return _render_growth_xy(snapshots, guild_name, days)
+    except Exception as exc:
+        logger.warning("xy growth chart failed; using Pillow fallback: %s", exc)
+        return _render_growth_pillow(snapshots, guild_name, days)

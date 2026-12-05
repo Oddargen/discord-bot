@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import modules.stats.chart as chart
 from modules.stats.chart import render_growth
 from modules.stats.migrations import MIGRATIONS
 from modules.stats.repository import Snapshot, StatsRepository
@@ -50,5 +51,20 @@ def test_growth_chart_downsamples_dense_history() -> None:
         for index in range(1440)
     ]
     png = render_growth(snapshots, "Dense server", 30)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(png) > 1000
+
+
+def test_growth_chart_falls_back_when_xy_fails(monkeypatch) -> None:
+    snapshots = [
+        Snapshot(1, 1, "2026-12-01 10:00:00", 10, 2, 1, 4, 0),
+        Snapshot(2, 1, "2026-12-02 10:00:00", 14, 2, 1, 4, 0),
+    ]
+
+    def fail(*args, **kwargs):
+        raise RuntimeError("xy unavailable")
+
+    monkeypatch.setattr(chart, "_render_growth_xy", fail)
+    png = render_growth(snapshots, "Test server", 7)
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(png) > 1000
