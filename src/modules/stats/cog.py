@@ -1,7 +1,8 @@
-"""Server statistics and a live member counter channel."""
+"""Server statistics, growth history and a live member counter channel."""
 
 from __future__ import annotations
 
+import io
 import logging
 from typing import TYPE_CHECKING
 
@@ -11,6 +12,8 @@ from discord.ext import commands, tasks
 
 from cog import ModuleCog
 from guild_settings import GuildSettings
+from modules.stats.chart import render_growth
+from modules.stats.repository import StatsRepository
 from ui import embeds
 from utils.text import truncate
 
@@ -26,6 +29,7 @@ class StatsCog(ModuleCog):
     def __init__(self, bot: DiscordBot) -> None:
         super().__init__(bot)
         self.settings = GuildSettings(bot.db)
+        self.repo = StatsRepository(bot.db)
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
@@ -34,9 +38,12 @@ class StatsCog(ModuleCog):
     async def on_ready(self) -> None:
         if not self.counter.is_running():
             self.counter.start()
+        if not self.snapshot.is_running():
+            self.snapshot.start()
 
     async def cog_unload(self) -> None:
         self.counter.cancel()
+        self.snapshot.cancel()
 
     @tasks.loop(minutes=10)
     async def counter(self) -> None:
@@ -58,6 +65,45 @@ class StatsCog(ModuleCog):
     @counter.before_loop
     async def before_counter(self) -> None:
         await self.bot.wait_until_ready()
+
+    @tasks.loop(minutes=30)
+    async def snapshot(self) -> None:
+        await self._record_snapshots()
+        await self.repo.prune()
+
+    @snapshot.before_loop
+    async def before_snapshot(self) -> None:
+        await self.bot.wait_until_ready()
+
+    async def _record_snapshots(self) -> None:
+        for guild in self.bot.guilds:
+            await self._record_guild(guild)
+
+    async def _record_guild(self, guild: discord.Guild) -> None:
+        channels = guild.channels
+        try:
+            await self.repo.add(
+                guild.id,
+                members=guild.member_count or 0,
+                text_channels=sum(
+                    1 for channel in channels if isinstance(channel, discord.TextChannel)
+                ),
+                voice_channels=sum(
+                    1 for channel in channels if isinstance(channel, discord.VoiceChannel)
+                ),
+                roles=len(guild.roles),
+                boosts=guild.premium_subscription_count or 0,
+            )
+        except Exception:
+            logger.warning("Cannot record stats snapshot for guild %s", guild.id, exc_info=True)
+
+    @commands.Cog.listener()
+    async def on_member_join(self, member: discord.Member) -> None:
+        await self._record_guild(member.guild)
+
+    @commands.Cog.listener()
+    async def on_member_remove(self, member: discord.Member) -> None:
+        await self._record_guild(member.guild)
 
     stats = app_commands.Group(
         name="stats",
@@ -102,6 +148,52 @@ class StatsCog(ModuleCog):
                 result.add_field(name="Counter", value=counter_channel.mention, inline=True)
         result.set_footer(text=f"ID: {guild.id}")
         await interaction.response.send_message(embed=result)
+
+    @stats.command(name="growth", description="Show member growth over time.")
+    @app_commands.describe(days="History window in days (7-90)")
+    async def growth(
+        self,
+        interaction: discord.Interaction,
+        days: app_commands.Range[int, 7, 90] = 30,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        snapshots = await self.repo.history(guild.id, days)
+        if len(snapshots) < 2:
+            await interaction.response.send_message(
+                embed=embeds.info(
+                    "Member growth",
+                    f"Only {len(snapshots)} snapshot(s) recorded in the last {days} days. "
+                    "The bot records one every 30 minutes and when members join or leave; "
+                    "try again after the next change.",
+                ),
+                ephemeral=True,
+            )
+            return
+
+        png = render_growth(snapshots, guild.name)
+        current = snapshots[-1].members
+        first = snapshots[0].members
+        change = current - first
+        peak = max(snapshot.members for snapshot in snapshots)
+        result = embeds.info(
+            "Member growth",
+            f"Last {days} days · {len(snapshots)} snapshots",
+        )
+        result.add_field(name="Members", value=f"{current:,}", inline=True)
+        result.add_field(
+            name="Change",
+            value=f"{change:+,}",
+            inline=True,
+        )
+        result.add_field(name="Peak", value=f"{peak:,}", inline=True)
+        result.set_image(url="attachment://growth.png")
+        result.set_footer(text=f"Server ID: {guild.id}")
+        await interaction.response.send_message(
+            embed=result,
+            file=discord.File(io.BytesIO(png), filename="growth.png"),
+        )
 
     @stats.command(name="user", description="Show information about a member.")
     @app_commands.describe(member="Member to inspect (defaults to you)")

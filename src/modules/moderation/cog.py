@@ -119,7 +119,10 @@ class ModerationCog(ModuleCog):
                 return False
             return contains is None or contains.lower() in message.content.lower()
 
-        deleted = await channel.purge(limit=amount, check=check if member or contains else None)
+        if member is None and contains is None:
+            deleted = await channel.purge(limit=amount)
+        else:
+            deleted = await channel.purge(limit=amount, check=check)
         await interaction.followup.send(
             embed=embeds.success("Messages deleted", f"**{len(deleted)}** message(s) deleted."),
             ephemeral=True,

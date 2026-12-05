@@ -27,4 +27,20 @@ MIGRATIONS = [
             ON tickets (guild_id, status);
         """,
     ),
+    Migration(
+        version=2,
+        statements="""
+        ALTER TABLE tickets ADD COLUMN closed_by INTEGER;
+        ALTER TABLE tickets ADD COLUMN form_data TEXT;
+        CREATE TABLE IF NOT EXISTS ticket_form_questions (
+            guild_id INTEGER NOT NULL,
+            position INTEGER NOT NULL,
+            label TEXT NOT NULL,
+            placeholder TEXT,
+            required INTEGER NOT NULL DEFAULT 1,
+            paragraph INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (guild_id, position)
+        );
+        """,
+    ),
 ]

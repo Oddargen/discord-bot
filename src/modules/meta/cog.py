@@ -76,11 +76,17 @@ class MetaCog(ModuleCog):
         result = embeds.info("Help", "Available commands, grouped by module.")
         for module_name in sorted(commands_by_module):
             lines: list[str] = []
-            for command in sorted(commands_by_module[module_name], key=lambda c: c.qualified_name):
+
+            def add_command(lines: list[str], command: app_commands.Command) -> None:
                 lines.append(f"`/{command.qualified_name}` — {command.description}")
                 if isinstance(command, app_commands.Group):
-                    for child in sorted(command.commands, key=lambda c: c.qualified_name):
-                        lines.append(f"`/{child.qualified_name}` — {child.description}")
+                    for child in sorted(command.commands, key=lambda item: item.qualified_name):
+                        add_command(lines, child)
+
+            for command in sorted(
+                commands_by_module[module_name], key=lambda item: item.qualified_name
+            ):
+                add_command(lines, command)
 
             module_info = self.bot.available_modules.get(module_name)
             label = (

@@ -2,3 +2,4 @@ discord.py[voice]>=2.4,<3
 aiohttp>=3.9,<4
 pydantic-settings>=2.4,<3
 aiosqlite>=0.20,<1
+Pillow>=10,<12

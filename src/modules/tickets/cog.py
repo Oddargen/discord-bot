@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import io
+import json
 import logging
 from typing import TYPE_CHECKING
 
@@ -13,9 +14,11 @@ from discord import app_commands
 from discord.ext import commands
 
 from cog import ModuleCog
+from errors import UserError
 from guild_settings import GuildSettings
-from modules.tickets.repository import Ticket, TicketRepository
-from modules.tickets.views import TicketControlView, TicketPanelView
+from modules.tickets.repository import TicketRepository
+from modules.tickets.transcript import render_html
+from modules.tickets.views import TicketControlView, TicketFormModal, TicketPanelView
 from ui import embeds
 
 if TYPE_CHECKING:
@@ -27,6 +30,11 @@ logger = logging.getLogger(__name__)
 class TicketsCog(ModuleCog):
     module_name = "tickets"
     ticket = app_commands.Group(name="ticket", description="Ticket system", guild_only=True)
+    form = app_commands.Group(
+        name="form",
+        description="Configure the questions asked when opening a ticket.",
+        parent=ticket,
+    )
 
     def __init__(self, bot: DiscordBot) -> None:
         super().__init__(bot)
@@ -52,9 +60,37 @@ class TicketsCog(ModuleCog):
         role = interaction.guild.get_role(role_id)
         return role is not None and role in getattr(interaction.user, "roles", [])
 
-    async def open_ticket(self, interaction: discord.Interaction) -> None:
+    async def _already_open(self, interaction: discord.Interaction) -> bool:
         guild = interaction.guild
         if guild is None:
+            return True
+        existing = await self.repo.get_open_for_user(guild.id, interaction.user.id)
+        if existing is None:
+            return False
+        channel = guild.get_channel(existing.channel_id)
+        where = channel.mention if channel is not None else "an existing channel"
+        await interaction.response.send_message(
+            f"You already have an open ticket: {where}.", ephemeral=True
+        )
+        return True
+
+    async def start_ticket(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None or await self._already_open(interaction):
+            return
+        questions = await self.repo.questions(guild.id)
+        if questions:
+            await interaction.response.send_modal(TicketFormModal(self, questions))
+            return
+        await self.open_ticket(interaction)
+
+    async def open_ticket(
+        self,
+        interaction: discord.Interaction,
+        answers: list[tuple[str, str]] | None = None,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None or await self._already_open(interaction):
             return
         category_id = await self.settings.get_int(guild.id, "ticket_category_id")
         category = guild.get_channel(category_id) if category_id is not None else None
@@ -62,14 +98,6 @@ class TicketsCog(ModuleCog):
             await interaction.response.send_message(
                 "Tickets are not configured. An administrator must set a category in `/config`.",
                 ephemeral=True,
-            )
-            return
-        existing = await self.repo.get_open_for_user(guild.id, interaction.user.id)
-        if existing is not None:
-            channel = guild.get_channel(existing.channel_id)
-            where = channel.mention if channel is not None else "an existing channel"
-            await interaction.response.send_message(
-                f"You already have an open ticket: {where}.", ephemeral=True
             )
             return
 
@@ -119,13 +147,22 @@ class TicketsCog(ModuleCog):
             )
             return
 
-        await self.repo.create(guild.id, channel.id, interaction.user.id, number)
+        form_data = json.dumps(answers, ensure_ascii=False) if answers else None
+        await self.repo.create(
+            guild.id, channel.id, interaction.user.id, number, form_data=form_data
+        )
         embed = embeds.info(
             f"Ticket #{number:04d}",
             f"Welcome {interaction.user.mention}!\nDescribe your request and the team will reply.",
         )
         if support is not None:
             embed.add_field(name="Support", value=support.mention)
+        for question, answer in answers or []:
+            embed.add_field(
+                name=question[:256],
+                value=(answer or "—")[:1024],
+                inline=False,
+            )
         embed.set_footer(text="Use /ticket close or the Close button.")
         await channel.send(
             content=support.mention if support is not None else None,
@@ -155,7 +192,8 @@ class TicketsCog(ModuleCog):
             return
 
         await interaction.response.defer(ephemeral=True, thinking=True)
-        transcript = await self._transcript(channel, ticket)
+        messages = [message async for message in channel.history(limit=500)]
+        transcript = render_html(channel.guild, ticket, messages)
         log_channel_id = await self.settings.get_int(channel.guild.id, "ticket_log_channel_id")
         log_channel = (
             channel.guild.get_channel(log_channel_id) if log_channel_id is not None else None
@@ -167,7 +205,7 @@ class TicketsCog(ModuleCog):
             )
             transcript_file = discord.File(
                 io.BytesIO(transcript.encode("utf-8")),
-                filename=f"ticket-{ticket.number:04d}.txt",
+                filename=f"ticket-{ticket.number:04d}.html",
             )
             try:
                 await log_channel.send(embed=log_embed, file=transcript_file)
@@ -176,10 +214,10 @@ class TicketsCog(ModuleCog):
                     "Cannot send the transcript of ticket %s", ticket.number, exc_info=True
                 )
 
-        await self.repo.close(channel.id)
+        await self.repo.close(channel.id, interaction.user.id)
         with contextlib.suppress(discord.HTTPException):
             await channel.send("Ticket closed. This channel will be deleted in 5 seconds.")
-        await interaction.followup.send("Ticket closed, transcript sent.", ephemeral=True)
+        await interaction.followup.send("Ticket closed, HTML transcript sent.", ephemeral=True)
         await asyncio.sleep(5)
         try:
             await channel.delete(reason=f"Ticket closed by {interaction.user}")
@@ -212,29 +250,6 @@ class TicketsCog(ModuleCog):
             return
         await self.repo.claim(channel.id, interaction.user.id)
         await interaction.response.send_message(f"Ticket claimed by {interaction.user.mention}.")
-
-    async def _transcript(self, channel: discord.TextChannel, ticket: Ticket) -> str:
-        lines = [
-            f"Ticket #{ticket.number:04d}",
-            f"Server: {channel.guild.name} ({channel.guild.id})",
-            f"Author: {ticket.user_id}",
-            f"Channel: #{channel.name} ({channel.id})",
-            f"Opened: {ticket.created_at}",
-            "",
-        ]
-        messages = [message async for message in channel.history(limit=500)]
-        if len(messages) == 500:
-            lines.append("(transcript limited to the last 500 messages)")
-            lines.append("")
-        for message in reversed(messages):
-            created = message.created_at.strftime("%Y-%m-%d %H:%M:%S")
-            content = message.content or ""
-            if message.attachments:
-                content = (
-                    content + " " + " ".join(attachment.url for attachment in message.attachments)
-                ).strip()
-            lines.append(f"[{created}] {message.author} ({message.author.id}): {content}")
-        return "\n".join(lines)
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, channel: discord.abc.GuildChannel) -> None:
@@ -314,3 +329,123 @@ class TicketsCog(ModuleCog):
             return
         await interaction.channel.set_permissions(member, overwrite=None)
         await interaction.response.send_message(f"{member.mention} was removed from the ticket.")
+
+    @ticket.command(name="stats", description="Show ticket and support staff statistics.")
+    async def stats(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        if not await self._is_support(interaction):
+            raise UserError("Only support can view ticket statistics.")
+        data = await self.repo.stats(guild.id)
+        result = embeds.info(
+            "Ticket statistics",
+            f"{data.total} total · {data.open} open · {data.closed} closed · "
+            f"{data.claimed} claimed",
+        )
+        result.add_field(name="Open", value=str(data.open), inline=True)
+        result.add_field(name="Closed", value=str(data.closed), inline=True)
+        result.add_field(name="Claimed", value=str(data.claimed), inline=True)
+        if data.claims:
+            result.add_field(
+                name="Claims by staff",
+                value="\n".join(f"<@{user_id}>: **{amount}**" for user_id, amount in data.claims),
+                inline=False,
+            )
+        if data.closes:
+            result.add_field(
+                name="Closes by staff",
+                value="\n".join(f"<@{user_id}>: **{amount}**" for user_id, amount in data.closes),
+                inline=False,
+            )
+        result.set_footer(text=f"Server ID: {guild.id}")
+        await interaction.response.send_message(embed=result)
+
+    @form.command(name="add", description="Add a question to the ticket form.")
+    @app_commands.describe(
+        label="Question shown in the modal (max 45 characters)",
+        placeholder="Optional hint inside the field",
+        required="Whether the member must answer",
+        paragraph="Use a multi-line field",
+    )
+    @app_commands.default_permissions(manage_guild=True)
+    async def form_add(
+        self,
+        interaction: discord.Interaction,
+        label: str,
+        placeholder: str | None = None,
+        required: bool = True,
+        paragraph: bool = False,
+    ) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        label = label.strip()
+        if not label or len(label) > 45:
+            raise UserError("The question label must be between 1 and 45 characters.")
+        if placeholder is not None and len(placeholder) > 100:
+            raise UserError("The placeholder must be at most 100 characters.")
+        if len(await self.repo.questions(guild.id)) >= 5:
+            raise UserError("A ticket form can have at most 5 questions.")
+        question = await self.repo.add_question(
+            guild.id, label, placeholder or None, required, paragraph
+        )
+        await interaction.response.send_message(
+            f"Added question {question.position}: **{question.label}**.",
+            ephemeral=True,
+        )
+
+    @form.command(name="remove", description="Remove a question from the ticket form.")
+    @app_commands.describe(position="Question number shown by /ticket form list")
+    @app_commands.default_permissions(manage_guild=True)
+    async def form_remove(
+        self,
+        interaction: discord.Interaction,
+        position: app_commands.Range[int, 1, 5],
+    ) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        if not await self.repo.remove_question(guild.id, position):
+            raise UserError(f"There is no question at position {position}.")
+        await interaction.response.send_message(f"Removed question {position}.", ephemeral=True)
+
+    @form.command(name="list", description="List the ticket form questions.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def form_list(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        questions = await self.repo.questions(guild.id)
+        if not questions:
+            await interaction.response.send_message(
+                embed=embeds.info(
+                    "Ticket form",
+                    "No questions configured. The panel opens a ticket directly.",
+                ),
+                ephemeral=True,
+            )
+            return
+        lines = [
+            f"**{question.position}.** {question.label}"
+            f" · {'required' if question.required else 'optional'}"
+            f" · {'paragraph' if question.paragraph else 'short'}"
+            + (f"\n   Hint: {question.placeholder}" if question.placeholder else "")
+            for question in questions
+        ]
+        await interaction.response.send_message(
+            embed=embeds.info("Ticket form", "\n".join(lines)),
+            ephemeral=True,
+        )
+
+    @form.command(name="clear", description="Remove every ticket form question.")
+    @app_commands.default_permissions(manage_guild=True)
+    async def form_clear(self, interaction: discord.Interaction) -> None:
+        guild = interaction.guild
+        if guild is None:
+            return
+        await self.repo.clear_questions(guild.id)
+        await interaction.response.send_message(
+            "Ticket form cleared. The panel opens tickets directly again.",
+            ephemeral=True,
+        )

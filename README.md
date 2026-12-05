@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-104%20passed-3fb950" alt="Tests: 104 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-113%20passed-3fb950" alt="Tests: 113 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -28,6 +28,10 @@ know anything about features, so adding one never means editing the core.
 - **Enable, disable and hot-swap modules** from Discord (`/module load|unload|reload`).
 - **SQLite persistence** with per-module migrations applied at load time.
 - **Consistent UX**: shared embeds, centralized error handling, English-only code and docs.
+- **Support desk**: ticket forms, private channels, claims, HTML transcripts and staff stats.
+- **Growth tracking**: periodic member snapshots and PNG growth charts.
+- **Voice utilities**: join-to-create temporary voice channels with automatic cleanup.
+- **Custom replies**: per-server custom commands and message autoresponders.
 - **Production ready**: Docker image, structured logging, graceful shutdown on SIGTERM.
 - **Tooling included**: pytest suite, Ruff, GitHub Actions CI and a module scaffolder.
 
@@ -43,8 +47,10 @@ know anything about features, so adding one never means editing the core.
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
 | `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
-| `stats` | `/stats server` `/stats user` `/stats channel` | Server, member and channel information plus a live member counter |
-| `tickets` | `/ticket` | Ticket panel, private channels, claims and transcripts |
+| `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
+| `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
+| `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
+| `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
 | `github` | `/github channel` `/github add` `/github remove` `/github list` | GitHub feed for issues, pull requests, commits and releases |
 | `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from modules.stats.cog import StatsCog
+from modules.stats.migrations import MIGRATIONS
 from registry import ModuleMetadata
 
 if TYPE_CHECKING:
@@ -18,4 +19,5 @@ MODULE = ModuleMetadata(
 
 
 async def setup(bot: DiscordBot) -> None:
+    await bot.db.migrate(MODULE.name, MIGRATIONS)
     await bot.add_cog(StatsCog(bot))

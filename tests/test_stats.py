@@ -1,0 +1,35 @@
+"""Stats snapshots and growth chart rendering."""
+
+from __future__ import annotations
+
+from modules.stats.chart import render_growth
+from modules.stats.migrations import MIGRATIONS
+from modules.stats.repository import Snapshot, StatsRepository
+
+
+async def test_snapshot_history_and_latest(database) -> None:
+    await database.migrate("stats", MIGRATIONS)
+    repo = StatsRepository(database)
+
+    first = await repo.add(1, members=10, text_channels=2, voice_channels=1, roles=4, boosts=0)
+    second = await repo.add(1, members=12, text_channels=3, voice_channels=1, roles=4, boosts=1)
+    assert second > first
+
+    history = await repo.history(1, 30)
+    assert [snapshot.members for snapshot in history] == [10, 12]
+    latest = await repo.latest(1)
+    assert latest is not None
+    assert latest.members == 12
+    assert latest.boosts == 1
+    assert await repo.latest(2) is None
+
+
+async def test_growth_chart_is_png() -> None:
+    snapshots = [
+        Snapshot(1, 1, "2026-12-01 10:00:00", 10, 2, 1, 4, 0),
+        Snapshot(2, 1, "2026-12-02 10:00:00", 14, 2, 1, 4, 0),
+        Snapshot(3, 1, "2026-12-03 10:00:00", 12, 3, 1, 4, 1),
+    ]
+    png = render_growth(snapshots, "Test server")
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(png) > 1000

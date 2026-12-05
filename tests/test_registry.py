@@ -10,6 +10,7 @@ from registry import ModuleInfo, ModuleMetadata, discover_modules, select_module
 EXPECTED_MODULES = {
     "admin",
     "config",
+    "custom",
     "extras",
     "github",
     "logs",
@@ -18,6 +19,7 @@ EXPECTED_MODULES = {
     "monitor",
     "stats",
     "tags",
+    "tempvoice",
     "tickets",
     "welcome",
 }

@@ -34,6 +34,7 @@ EXPECTED_TOP_LEVEL = {
     "suggestion",
     "sync",
     "tag",
+    "tempvoice",
     "ticket",
     "timeout",
     "unban",
@@ -43,6 +44,8 @@ EXPECTED_TOP_LEVEL = {
     "warn",
     "warnings",
     "welcome",
+    "customcommand",
+    "autoresponder",
 }
 
 
@@ -64,6 +67,7 @@ async def test_all_modules_load(bot: DiscordBot) -> None:
     assert set(bot.loaded_modules) == {
         "admin",
         "config",
+        "custom",
         "extras",
         "github",
         "logs",
@@ -72,10 +76,28 @@ async def test_all_modules_load(bot: DiscordBot) -> None:
         "monitor",
         "stats",
         "tags",
+        "tempvoice",
         "tickets",
         "welcome",
     }
     assert command_names(bot) == EXPECTED_TOP_LEVEL
+
+
+async def test_new_command_groups_are_registered(bot: DiscordBot) -> None:
+    groups = {command.name: command for command in bot.tree.get_commands()}
+    ticket = groups["ticket"]
+    assert {"form", "stats"} <= {child.name for child in ticket.commands}
+    form = next(child for child in ticket.commands if child.name == "form")
+    assert {"add", "remove", "list", "clear"} <= {child.name for child in form.commands}
+    stats = groups["stats"]
+    assert "growth" in {child.name for child in stats.commands}
+    assert {"setup", "disable", "status", "rename"} <= {
+        child.name for child in groups["tempvoice"].commands
+    }
+    assert {"add", "remove", "list", "prefix"} <= {
+        child.name for child in groups["customcommand"].commands
+    }
+    assert {"add", "remove", "list"} <= {child.name for child in groups["autoresponder"].commands}
 
 
 async def test_intents_do_not_require_members_by_default(bot: DiscordBot) -> None:
@@ -101,6 +123,11 @@ async def test_module_migrations_created_tables(bot: DiscordBot) -> None:
         "reaction_roles",
         "giveaways",
         "giveaway_entries",
+        "stats_snapshots",
+        "tempvoice_channels",
+        "custom_commands",
+        "autoresponders",
+        "ticket_form_questions",
     } <= tables
 
 
