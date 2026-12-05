@@ -45,7 +45,7 @@ know anything about features, so adding one never means editing the core.
 | `welcome` | `/welcome set` `/welcome disable` `/welcome show` | Welcome message on member join |
 | `admin` | `/module list` `/module load` `/module unload` `/module reload` `/sync` | Owner-only runtime module management |
 | `monitor` | `/monitor` | Live CPU, RAM, disk and network dashboard from the SillyDev console websocket |
-| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 17 tools |
+| `ai_chat` | `/ai channel` `/ai model` `/ai persona` `/ai status` `/ai summary` `/ai reset` `/ai tools` `/ai memory list\|facts\|clear\|forget\|forgetfact` `/ai knowledge scan\|add\|list\|forget\|clear` | Pollinations chat with normal/thread channels, streamed replies, summaries, reminders, facts, semantic memory, knowledge and 16 tools |
 | `config` | `/config show` `/config logs` `/config tickets` `/config github` `/config stats` | Guided panel for logs, tickets, GitHub and stats settings |
 | `logs` | `/logs channel` `/logs disable` `/logs status` | Private activity log: messages, members, roles, channels and voice |
 | `stats` | `/stats server` `/stats growth` `/stats user` `/stats channel` | Server, member and channel information, a live counter and PNG member-growth history |
@@ -193,8 +193,10 @@ Never commit `SILLYDEV_API_KEY`; keep it in `.env` or the panel's environment.
 
 Enable a channel with `/ai channel normal` (reply in the channel) or
 `/ai channel thread` (one thread per mention). Members then mention the bot.
-`/ai persona` sets the server prompt, `/ai model` overrides the model,
-`/ai status` shows the active configuration and `/ai reset` clears the current
+`/ai persona` sets the server prompt; `/ai model` opens a dropdown of the
+free, healthy chat models currently offered by Pollinations, while
+`/ai model <id>` sets one directly. `/ai status` shows the active configuration
+and `/ai reset` clears the current
 conversation. The module keeps recent turns and extracted user facts in SQLite;
 with `POLLINATIONS_API_KEY` it also stores embeddings for semantic retrieval.
 `/ai memory list` shows recent turns and `/ai memory forget <id>` deletes one.
@@ -222,7 +224,7 @@ The tools available to the model are:
   `custom_command_lookup` for read-only server data
 - `github_lookup` for public repositories, issues, pull requests and files;
   `GITHUB_TOKEN` raises the API rate limit
-- `thread_summary` and `translate`
+- `thread_summary`
 
 Reminders are stored in `ai_chat_reminders` and delivered by a background task
 every 30 seconds, even after a restart. The model should call `time_now` before

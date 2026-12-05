@@ -208,7 +208,6 @@ def test_system_prompt_and_tool_definitions() -> None:
         "tag_lookup",
         "custom_command_lookup",
         "thread_summary",
-        "translate",
     }
     prompt = build_system_prompt(
         "Persona", Guild(), [], knowledge=["Rule: be nice"], summary="They discussed tea."
@@ -684,9 +683,8 @@ async def test_server_lookup_tools(database) -> None:
     assert members["results"][0]["display_name"] == "Alice"
 
 
-async def test_thread_summary_and_translate() -> None:
-    from modules.ai_chat.client import ChatResult
-    from modules.ai_chat.tools_thread import thread_summary, translate
+async def test_thread_summary() -> None:
+    from modules.ai_chat.tools_thread import thread_summary
 
     class Processor:
         async def summarize(self, scope, guild_id, limit=30):
@@ -700,13 +698,6 @@ async def test_thread_summary_and_translate() -> None:
 
     summary = json.loads(await thread_summary(Processor(), Guild(), Channel(), 12))
     assert "summary:" in summary["summary"]
-
-    class Client:
-        async def chat(self, messages, *, model=None, tools=None):
-            return ChatResult(content="Bonjour")
-
-    translated = json.loads(await translate(Client(), "Hello", "français"))
-    assert translated["translation"] == "Bonjour"
 
 
 async def test_reminder_service_delivers_due(database) -> None:
@@ -741,3 +732,78 @@ async def test_reminder_service_delivers_due(database) -> None:
     assert await service.deliver_due() == 1
     assert "boire du thé" in channel.sent[0]
     assert await store.list_reminders(1, 3) == []
+
+
+async def test_model_select_changes_the_guild_model() -> None:
+    from types import SimpleNamespace
+
+    from modules.ai_chat.cog import ModelSelect
+
+    class Settings:
+        def __init__(self):
+            self.saved = None
+
+        async def set(self, guild_id, key, value):
+            self.saved = (guild_id, key, value)
+
+    class Cog:
+        settings = Settings()
+
+    cog = Cog()
+    select = ModelSelect(cog, ["model-a", "model-b"], "model-a")
+    assert [option.value for option in select.options] == ["model-a", "model-b"]
+    assert select.options[0].default is True
+
+    class Response:
+        def __init__(self):
+            self.kwargs = None
+
+        async def edit_message(self, **kwargs):
+            self.kwargs = kwargs
+
+    response = Response()
+    interaction = SimpleNamespace(
+        user=SimpleNamespace(guild_permissions=SimpleNamespace(manage_guild=True)),
+        guild=SimpleNamespace(id=7),
+        response=response,
+    )
+    select._values = ["model-b"]
+    await select.callback(interaction)
+    assert cog.settings.saved == (7, "ai_chat_model", "model-b")
+    assert response.kwargs["view"] is None
+
+
+async def test_model_command_opens_the_picker() -> None:
+    from types import SimpleNamespace
+
+    from modules.ai_chat.cog import AIChatCog, ModelSelectView
+
+    class Settings:
+        async def get(self, guild_id, key):
+            return None
+
+    class Client:
+        async def model_for(self, guild_id, override):
+            return "model-a"
+
+        async def catalog(self, *, limit=25):
+            return ["model-b"]
+
+    class Response:
+        def __init__(self):
+            self.kwargs = None
+
+        async def send_message(self, **kwargs):
+            self.kwargs = kwargs
+
+    response = Response()
+    interaction = SimpleNamespace(
+        guild=SimpleNamespace(id=7),
+        response=response,
+    )
+    cog = object.__new__(AIChatCog)
+    cog.settings = Settings()
+    cog.client = Client()
+    await AIChatCog.model_command.callback(cog, interaction)
+    assert isinstance(response.kwargs["view"], ModelSelectView)
+    assert response.kwargs["ephemeral"] is True

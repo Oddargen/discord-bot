@@ -20,6 +20,7 @@ logger = logging.getLogger(__name__)
 FALLBACK_CHAT_URL = "https://text.pollinations.ai/openai"
 CATALOG_TTL = 300.0
 MAX_MODELS = 6
+MODEL_PICKER_LIMIT = 25
 RELIABLE_THRESHOLD = 80.0
 _PROMPT_KEYS = (
     "promptTextTokens",
@@ -97,7 +98,7 @@ def is_chat(model: dict) -> bool:
     return model.get("category") == "text" and "/v1/chat/completions" in endpoints
 
 
-def select_models(models: list[dict]) -> list[str]:
+def select_models(models: list[dict], limit: int = MAX_MODELS) -> list[str]:
     selected = [
         model for model in models if is_free(model) and is_healthy(model) and is_chat(model)
     ]
@@ -109,7 +110,7 @@ def select_models(models: list[dict]) -> list[str]:
             str(model.get("id")),
         )
     )
-    return [str(model["id"]) for model in selected[:MAX_MODELS]]
+    return [str(model["id"]) for model in selected[:limit]]
 
 
 def parse_facts(content: str) -> list[str]:
@@ -163,14 +164,14 @@ class PollinationsClient:
     def _timeout(self) -> aiohttp.ClientTimeout:
         return aiohttp.ClientTimeout(total=self.settings.ai_chat_timeout)
 
-    async def catalog(self, *, force: bool = False) -> list[str]:
+    async def catalog(self, *, force: bool = False, limit: int = MAX_MODELS) -> list[str]:
         if not self.has_key:
             return []
         if not force and self._catalog and time.monotonic() - self._catalog_at < CATALOG_TTL:
-            return list(self._catalog)
+            return list(self._catalog[:limit])
         async with self._catalog_lock:
             if not force and self._catalog and time.monotonic() - self._catalog_at < CATALOG_TTL:
-                return list(self._catalog)
+                return list(self._catalog[:limit])
             try:
                 async with (
                     self._session_factory(timeout=self._timeout()) as session,
@@ -180,13 +181,15 @@ class PollinationsClient:
                     payload = await response.json()
             except Exception as exc:
                 logger.warning("Pollinations model catalogue unavailable: %s", exc)
-                return list(self._catalog)
+                return list(self._catalog[:limit])
             models = payload.get("data") if isinstance(payload, dict) else payload
-            selected = select_models(models if isinstance(models, list) else [])
+            selected = select_models(
+                models if isinstance(models, list) else [], limit=MODEL_PICKER_LIMIT
+            )
             if selected:
                 self._catalog = selected
                 self._catalog_at = time.monotonic()
-            return list(self._catalog)
+            return list(self._catalog[:limit])
 
     async def model_for(self, guild_id: int | None, override: str | None = None) -> str:
         if override and override.strip():

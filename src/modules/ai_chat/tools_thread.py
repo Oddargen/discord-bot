@@ -1,4 +1,4 @@
-"""Thread/channel summary and translation tools."""
+"""Thread/channel summary tool."""
 
 from __future__ import annotations
 
@@ -28,37 +28,3 @@ async def thread_summary(
     if summary is None:
         return json.dumps({"error": "No conversation to summarize."})
     return json.dumps({"summary": summary, "scope": scope}, ensure_ascii=False)
-
-
-async def translate(
-    client: Any,
-    text: str,
-    target: str = "français",
-    source: str = "auto",
-) -> str:
-    text = text.strip()
-    if not text:
-        return json.dumps({"error": "empty text"})
-    if client is None:
-        return json.dumps({"error": "translation is unavailable"})
-    result = await client.chat(
-        [
-            {
-                "role": "system",
-                "content": (
-                    "Translate the user's text. Reply with only the translation, "
-                    "without explanations or quotation marks."
-                ),
-            },
-            {
-                "role": "user",
-                "content": f"Source language: {source}\nTarget language: {target}\n\n{text}",
-            },
-        ]
-    )
-    if result.error or not result.content.strip():
-        return json.dumps({"error": result.error or "empty translation"})
-    return json.dumps(
-        {"translation": result.content.strip(), "target": target},
-        ensure_ascii=False,
-    )

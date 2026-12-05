@@ -11,7 +11,7 @@ from discord import app_commands
 from cog import ModuleCog
 from errors import UserError
 from guild_settings import GuildSettings
-from modules.ai_chat.client import PollinationsClient
+from modules.ai_chat.client import MODEL_PICKER_LIMIT, PollinationsClient
 from modules.ai_chat.memory import MemoryStore, make_scope_key
 from modules.ai_chat.processor import AIChatProcessor
 from modules.ai_chat.reminders import ReminderService
@@ -23,6 +23,41 @@ if TYPE_CHECKING:
     from bot import DiscordBot
 
 logger = logging.getLogger(__name__)
+
+
+class ModelSelect(discord.ui.Select):
+    def __init__(self, cog: AIChatCog, models: list[str], current: str) -> None:
+        self.cog = cog
+        options = [
+            discord.SelectOption(
+                label=model[:100],
+                value=model,
+                description="Modèle actuel" if model == current else "Disponible",
+                default=model == current,
+            )
+            for model in models[:25]
+        ]
+        super().__init__(placeholder="Choisir un modèle…", options=options)
+
+    async def callback(self, interaction: discord.Interaction) -> None:
+        permissions = getattr(interaction.user, "guild_permissions", None)
+        if interaction.guild is None or permissions is None or not permissions.manage_guild:
+            await interaction.response.send_message(
+                "You need Manage Server to change the model.", ephemeral=True
+            )
+            return
+        model = self.values[0]
+        await self.cog.settings.set(interaction.guild.id, "ai_chat_model", model)
+        await interaction.response.edit_message(
+            embed=embeds.info("AI model", f"Model set to `{model}`."),
+            view=None,
+        )
+
+
+class ModelSelectView(discord.ui.View):
+    def __init__(self, cog: AIChatCog, models: list[str], current: str) -> None:
+        super().__init__(timeout=180)
+        self.add_item(ModelSelect(cog, models, current))
 
 
 class AIChatCog(ModuleCog):
@@ -115,22 +150,47 @@ class AIChatCog(ModuleCog):
             f"AI chat mode in {target.mention} set to **{action}**.", ephemeral=True
         )
 
-    @ai.command(name="model", description="Show or set the model used in this server.")
-    @app_commands.describe(model="Model id; leave empty to show the current one")
+    @ai.command(name="model", description="Choose or set the model used in this server.")
+    @app_commands.describe(model="Optional model id; leave empty to open the picker")
     @app_commands.default_permissions(manage_guild=True)
     async def model_command(
         self, interaction: discord.Interaction, model: str | None = None
     ) -> None:
         if interaction.guild is None:
             raise UserError("This command can only be used in a server.")
+        override = await self.settings.get(interaction.guild.id, "ai_chat_model")
+        current = await self.client.model_for(interaction.guild.id, override)
         if model is None:
-            override = await self.settings.get(interaction.guild.id, "ai_chat_model")
-            current = await self.client.model_for(interaction.guild.id, override)
-            await interaction.response.send_message(f"Current model: `{current}`", ephemeral=True)
+            models = await self.client.catalog(limit=MODEL_PICKER_LIMIT)
+            if models and current and current not in models:
+                models.insert(0, current)
+            if not models:
+                await interaction.response.send_message(
+                    embed=embeds.info(
+                        "AI model",
+                        "No model catalogue is available. Set `POLLINATIONS_API_KEY` "
+                        "or pass a model id explicitly.",
+                    ),
+                    ephemeral=True,
+                )
+                return
+            await interaction.response.send_message(
+                embed=embeds.info(
+                    "AI model",
+                    f"Current model: `{current}`\nChoose another one below.",
+                ),
+                view=ModelSelectView(self, models, current),
+                ephemeral=True,
+            )
             return
         model = model.strip()
         if not model or len(model) > 100:
             raise UserError("The model id must be between 1 and 100 characters.")
+        models = await self.client.catalog(limit=MODEL_PICKER_LIMIT)
+        if models and model not in models:
+            raise UserError(
+                "Unknown model. Available: " + ", ".join(f"`{item}`" for item in models)
+            )
         await self.settings.set(interaction.guild.id, "ai_chat_model", model)
         await interaction.response.send_message(f"Model set to `{model}`.", ephemeral=True)
 
@@ -138,7 +198,7 @@ class AIChatCog(ModuleCog):
     async def model_autocomplete(
         self, interaction: discord.Interaction, current: str
     ) -> list[app_commands.Choice[str]]:
-        models = await self.client.catalog()
+        models = await self.client.catalog(limit=MODEL_PICKER_LIMIT)
         needle = current.casefold()
         return [
             app_commands.Choice(name=model[:100], value=model)

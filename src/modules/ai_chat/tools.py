@@ -17,7 +17,7 @@ from modules.ai_chat.tools_server import (
     tag_lookup,
     ticket_lookup,
 )
-from modules.ai_chat.tools_thread import thread_summary, translate
+from modules.ai_chat.tools_thread import thread_summary
 from modules.ai_chat.tools_time import time_now
 from modules.ai_chat.tools_url import read_url
 from modules.ai_chat.tools_weather import weather
@@ -274,22 +274,6 @@ TOOL_DEFINITIONS.extend(
                 },
             },
         },
-        {
-            "type": "function",
-            "function": {
-                "name": "translate",
-                "description": "Translate text into a target language.",
-                "parameters": {
-                    "type": "object",
-                    "properties": {
-                        "text": {"type": "string"},
-                        "target": {"type": "string"},
-                        "source": {"type": "string"},
-                    },
-                    "required": ["text", "target"],
-                },
-            },
-        },
     ]
 )
 
@@ -322,7 +306,6 @@ async def execute_tool(
     bot: Any | None = None,
     user: Any | None = None,
     processor: Any | None = None,
-    client: Any | None = None,
 ) -> str:
     try:
         if name == "safe_eval_math":
@@ -431,13 +414,6 @@ async def execute_tool(
                 guild,
                 channel,
                 int(arguments.get("limit") or 30),
-            )
-        if name == "translate":
-            return await translate(
-                client,
-                str(arguments.get("text") or ""),
-                str(arguments.get("target") or "français"),
-                str(arguments.get("source") or "auto"),
             )
     except Exception as exc:
         return f"Error: {exc}"

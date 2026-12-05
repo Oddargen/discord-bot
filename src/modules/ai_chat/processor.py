@@ -385,7 +385,6 @@ class AIChatProcessor:
                     bot=self.bot,
                     user=user,
                     processor=self,
-                    client=self.client,
                 )
                 results.append(output)
                 messages.append(
