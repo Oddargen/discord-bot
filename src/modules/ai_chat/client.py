@@ -103,8 +103,8 @@ def select_models(models: list[dict]) -> list[str]:
     selected.sort(
         key=lambda model: (
             not bool(model.get("tools")),
-            -(model.get("health", {}).get("success_rate") or 0),
-            -(model.get("health", {}).get("requests") or 0),
+            -((model.get("health") or {}).get("success_rate") or 0),
+            -((model.get("health") or {}).get("requests") or 0),
             str(model.get("id")),
         )
     )
