@@ -64,6 +64,10 @@ class MonitorCog(ModuleCog):
         url = self.service.public_url()
         if url:
             lines.append(f"[Open the dashboard]({url})")
+            lines.append(f"Use **HTTP**, not HTTPS: `{url}`")
+            lines.append(
+                "If Discord's in-app browser blocks it, copy the address into Chrome or Safari."
+            )
         else:
             lines.append(f"Dashboard on port **{self.service.port}** of the server allocation.")
         if sample is not None:
