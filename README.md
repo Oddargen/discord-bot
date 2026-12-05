@@ -148,7 +148,7 @@ All settings are read from environment variables, or from `.env` in the working 
 ## Monitoring
 
 The `monitor` module serves a small live dashboard for the host's resources:
-CPU, memory, disk, network and uptime, with charts updated through SSE.
+CPU, memory, disk, network and uptime, with charts refreshed every few seconds. The `/api/stream` SSE endpoint is also available.
 
 - Open `http://<server-ip>:<port>/` where `<port>` is `MONITOR_PORT`, else the
   panel's `SERVER_PORT`, else `6624` (the server allocation).

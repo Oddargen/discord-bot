@@ -313,36 +313,28 @@
     requestAnimationFrame(() => { pending = false; render(); });
   }
 
-  function connect() {
-    const source = new EventSource("/api/stream" + suffix);
-    source.onopen = () => { $("conn").textContent = "live"; };
-    source.onerror = () => { $("conn").textContent = "reconnecting…"; };
-    source.addEventListener("snapshot", (event) => {
-      const data = JSON.parse(event.data);
+  async function refresh() {
+    try {
+      const response = await fetch("/api/history" + suffix, { cache: "no-store" });
+      if (!response.ok) throw new Error("HTTP " + response.status);
+      const data = await response.json();
       state.samples = (data.samples || []).slice(-MAX);
       state.state = data.state || "unknown";
       state.source = data.source || "";
       state.error = data.error || null;
       if (data.cpu_limit) state.cpu_limit = data.cpu_limit;
+      $("conn").textContent = "live";
       render();
-    });
-    source.addEventListener("sample", (event) => {
-      state.samples.push(JSON.parse(event.data));
-      if (state.samples.length > MAX) state.samples.shift();
-      state.state = state.samples[state.samples.length - 1].state || state.state;
-      scheduleRender();
-    });
-    source.addEventListener("meta", (event) => {
-      const data = JSON.parse(event.data);
-      state.state = data.state || state.state;
-      state.source = data.source || state.source;
-      state.error = data.error || null;
+    } catch (error) {
+      $("conn").textContent = "reconnecting…";
+      state.error = "Cannot reach the monitor API.";
       render();
-    });
+    }
   }
 
   window.addEventListener("resize", scheduleRender);
-  connect();
+  refresh();
+  setInterval(refresh, 5000);
   setTimeout(() => { if (!state.samples.length) $("updated").textContent = "waiting for samples…"; }, 3000);
 })();
 </script>
