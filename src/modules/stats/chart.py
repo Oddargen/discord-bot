@@ -5,19 +5,23 @@ from __future__ import annotations
 from collections.abc import Sequence
 from datetime import datetime
 from io import BytesIO
+from math import ceil, floor, log10
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
 
 from modules.stats.repository import Snapshot
 
-BACKGROUND = "#0b0d17"
-PANEL = "#12162a"
-GRID = "#252b49"
-TEXT = "#e6e8f0"
-MUTED = "#8993b8"
-ACCENT = "#7c8cff"
-ACCENT_SOFT = "#5865f2"
+BACKGROUND = "#090c14"
+CARD = "#101422"
+CARD_EDGE = "#1d2438"
+GRID = "#202840"
+TEXT = "#f2f5ff"
+MUTED = "#8d96b8"
+ACCENT = "#93a4ff"
+ACCENT_RGB = (147, 164, 255)
+GREEN = "#3ddc97"
+RED = "#ff6b81"
 
 _FONT_DIRS = (
     Path("/usr/share/fonts/truetype/dejavu"),
@@ -53,100 +57,260 @@ def _text(
         draw.text(xy, text, font=font, fill=fill)
 
 
-def _date(value: str) -> str:
+def _parse(value: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
         try:
             parsed = datetime.strptime(value, "%Y-%m-%d %H:%M:%S")
         except ValueError:
-            return value[:10]
-    return parsed.strftime("%d %b")
+            return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone().replace(tzinfo=None)
+    return parsed
 
 
-def render_growth(snapshots: Sequence[Snapshot], guild_name: str) -> bytes:
+def _date(value: str) -> str:
+    parsed = _parse(value)
+    return parsed.strftime("%d %b") if parsed is not None else value[:10]
+
+
+def _nice_axis(low: int, high: int, target: int = 4) -> tuple[int, int, int]:
+    if low == high:
+        low, high = low - 1, high + 1
+    raw = max(1, high - low) / max(1, target)
+    magnitude = 10 ** floor(log10(raw))
+    residual = raw / magnitude
+    if residual <= 1:
+        step = magnitude
+    elif residual <= 2:
+        step = 2 * magnitude
+    elif residual <= 2.5:
+        step = 2.5 * magnitude
+    elif residual <= 5:
+        step = 5 * magnitude
+    else:
+        step = 10 * magnitude
+    step = max(1, round(step))
+    axis_low = max(0, floor(low / step) * step)
+    axis_high = ceil(high / step) * step
+    while (axis_high - axis_low) // step > 6:
+        step *= 2
+        axis_low = max(0, floor(low / step) * step)
+        axis_high = ceil(high / step) * step
+    if axis_high <= axis_low:
+        axis_high = axis_low + step
+    return axis_low, axis_high, step
+
+
+def _series(snapshots: Sequence[Snapshot], limit: int = 84) -> list[tuple[datetime | None, int]]:
+    if len(snapshots) <= limit:
+        return [(_parse(snapshot.captured_at), snapshot.members) for snapshot in snapshots]
+
+    bucket = len(snapshots) / limit
+    result: list[tuple[datetime | None, int]] = []
+    for index in range(limit):
+        start = int(index * bucket)
+        end = max(start + 1, int((index + 1) * bucket))
+        chunk = snapshots[start:end]
+        average = round(sum(snapshot.members for snapshot in chunk) / len(chunk))
+        result.append((_parse(chunk[-1].captured_at), average))
+    result[-1] = (_parse(snapshots[-1].captured_at), snapshots[-1].members)
+    return result
+
+
+def _smooth_values(values: Sequence[int], window: int = 5) -> list[int]:
+    if window <= 1 or len(values) < window:
+        return list(values)
+    half = window // 2
+    result = []
+    for index in range(len(values)):
+        chunk = values[max(0, index - half) : min(len(values), index + half + 1)]
+        result.append(round(sum(chunk) / len(chunk)))
+    result[0] = values[0]
+    result[-1] = values[-1]
+    return result
+
+
+def _smooth(points: Sequence[tuple[float, float]], steps: int = 7) -> list[tuple[float, float]]:
+    if len(points) < 3:
+        return list(points)
+    result = [points[0]]
+    for index in range(len(points) - 1):
+        p0 = points[max(0, index - 1)]
+        p1 = points[index]
+        p2 = points[index + 1]
+        p3 = points[min(len(points) - 1, index + 2)]
+        for step in range(1, steps + 1):
+            t = step / steps
+            t2 = t * t
+            t3 = t2 * t
+            x = 0.5 * (
+                2 * p1[0]
+                + (-p0[0] + p2[0]) * t
+                + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2
+                + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3
+            )
+            y = 0.5 * (
+                2 * p1[1]
+                + (-p0[1] + p2[1]) * t
+                + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2
+                + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3
+            )
+            result.append((x, y))
+    result.append(points[-1])
+    return result
+
+
+def render_growth(
+    snapshots: Sequence[Snapshot],
+    guild_name: str,
+    days: int | None = None,
+) -> bytes:
     if len(snapshots) < 2:
         raise ValueError("At least two snapshots are required")
 
-    width, height = 900, 420
-    left, right, top, bottom = 76, 34, 92, 54
-    plot_width = width - left - right
-    plot_height = height - top - bottom
-    values = [snapshot.members for snapshot in snapshots]
-    low = min(values)
-    high = max(values)
-    if low == high:
-        high += 1
-        low = max(0, low - 1)
-    padding = max(1, int((high - low) * 0.12))
-    low = max(0, low - padding)
-    high += padding
+    width, height = 900, 440
+    margin = 22
+    left, right = 70, width - 52
+    plot_top, plot_bottom = 140, 378
+    plot_width = right - left
+    plot_height = plot_bottom - plot_top
 
-    image = Image.new("RGB", (width, height), BACKGROUND)
+    series = _series(snapshots)
+    raw_values = [value for _, value in series]
+    values = _smooth_values(raw_values, window=5 if len(series) > 30 else 1)
+    low = min(raw_values)
+    high = max(raw_values)
+    padding = max(1, int((high - low) * 0.08))
+    axis_low, axis_high, step = _nice_axis(max(0, low - padding), high + padding)
+
+    times = [stamp for stamp, _ in series]
+    timed = all(stamp is not None for stamp in times) and times[-1] > times[0]  # type: ignore[operator]
+    if timed:
+        span = (times[-1] - times[0]).total_seconds()  # type: ignore[operator]
+        positions = [
+            left + plot_width * ((stamp - times[0]).total_seconds() / span)  # type: ignore[operator]
+            for stamp in times
+        ]
+    else:
+        positions = [left + plot_width * index / (len(series) - 1) for index in range(len(series))]
+
+    points = [
+        (
+            positions[index],
+            plot_bottom - plot_height * (value - axis_low) / (axis_high - axis_low),
+        )
+        for index, value in enumerate(values)
+    ]
+
+    image = Image.new("RGBA", (width, height), BACKGROUND)
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle(
-        (left - 14, top - 14, width - right + 14, height - bottom + 14),
-        radius=18,
-        fill=PANEL,
+        (margin, margin, width - margin, height - margin),
+        radius=24,
+        fill=CARD,
+        outline=CARD_EDGE,
+        width=1,
     )
 
-    title_font = _font(24, bold=True)
+    kicker_font = _font(10, bold=True)
+    title_font = _font(30, bold=True)
     subtitle_font = _font(13)
-    small_font = _font(11)
-    value_font = _font(13, bold=True)
+    big_font = _font(38, bold=True)
+    label_font = _font(12)
+    pill_font = _font(12, bold=True)
 
-    _text(draw, (left, 22), "Member growth", font=title_font, fill=TEXT)
-    subtitle = f"{guild_name[:64]} · {len(snapshots)} snapshots"
-    _text(draw, (left, 56), subtitle, font=subtitle_font, fill=MUTED)
+    _text(draw, (left, 34), "SERVER ANALYTICS", font=kicker_font, fill=ACCENT)
+    _text(draw, (left, 50), "Member growth", font=title_font, fill=TEXT)
+    window = f"last {days} days" if days is not None else f"{len(snapshots):,} snapshots"
+    subtitle = f"{guild_name[:48]} · {window} · {len(snapshots):,} snapshots"
+    _text(draw, (left, 88), subtitle, font=subtitle_font, fill=MUTED)
 
-    for index in range(5):
-        ratio = index / 4
-        value = int(low + (high - low) * ratio)
-        y = top + plot_height - int(plot_height * ratio)
-        draw.line((left, y, width - right, y), fill=GRID, width=1)
-        _text(draw, (left - 12, y), f"{value:,}", font=small_font, fill=MUTED, anchor="rm")
+    current = raw_values[-1]
+    _text(draw, (right, 32), f"{current:,}", font=big_font, fill=TEXT, anchor="ra")
+    _text(draw, (right, 76), "members", font=subtitle_font, fill=MUTED, anchor="ra")
 
-    points: list[tuple[int, int]] = []
-    for index, snapshot in enumerate(snapshots):
-        x = left + int(plot_width * index / (len(snapshots) - 1))
-        y = top + plot_height - int(plot_height * (snapshot.members - low) / (high - low))
-        points.append((x, y))
-
-    area = [*points, (points[-1][0], top + plot_height), (points[0][0], top + plot_height)]
-    overlay = Image.new("RGBA", image.size, (0, 0, 0, 0))
-    overlay_draw = ImageDraw.Draw(overlay)
-    overlay_draw.polygon(area, fill=(88, 101, 242, 55))
-    image = Image.alpha_composite(image.convert("RGBA"), overlay).convert("RGB")
-    draw = ImageDraw.Draw(image)
-    draw.line(points, fill=ACCENT, width=3, joint="curve")
-    for x, y in points:
-        draw.ellipse((x - 4, y - 4, x + 4, y + 4), fill=ACCENT_SOFT, outline=TEXT, width=1)
-
-    label_indexes = sorted({0, len(snapshots) // 2, len(snapshots) - 1})
-    for index in label_indexes:
-        x = points[index][0]
-        label = _date(snapshots[index].captured_at)
-        _text(draw, (x, height - bottom + 18), label, font=small_font, fill=MUTED, anchor="mm")
-
-    badge = f"{values[-1]:,} members"
-    box = draw.textbbox((0, 0), badge, font=value_font)
-    badge_width = box[2] - box[0] + 22
-    badge_height = box[3] - box[1] + 14
-    badge_x = width - right - badge_width
+    change = current - raw_values[0]
+    percent = (change / raw_values[0] * 100) if raw_values[0] else 0.0
+    change_text = f"{change:+,}  {percent:+.1f}%"
+    change_color = GREEN if change >= 0 else RED
+    box = draw.textbbox((0, 0), change_text, font=pill_font)
+    pill_width = box[2] - box[0] + 24
+    pill_height = box[3] - box[1] + 14
+    pill_x = right - pill_width
+    pill_y = 90
     draw.rounded_rectangle(
-        (badge_x, 22, width - right, 22 + badge_height),
-        radius=10,
-        fill=ACCENT_SOFT,
+        (pill_x, pill_y, right, pill_y + pill_height),
+        radius=pill_height / 2,
+        fill="#16243a" if change >= 0 else "#2a1822",
+        outline=change_color,
+        width=1,
     )
     _text(
         draw,
-        (badge_x + 11, 22 + badge_height / 2),
-        badge,
-        font=value_font,
-        fill=TEXT,
+        (pill_x + 12, pill_y + pill_height / 2),
+        change_text,
+        font=pill_font,
+        fill=change_color,
         anchor="lm",
     )
 
+    for value in range(axis_low, axis_high + 1, step):
+        ratio = (value - axis_low) / (axis_high - axis_low)
+        y = plot_bottom - plot_height * ratio
+        draw.line((left, y, right, y), fill=GRID, width=1)
+        _text(draw, (left - 12, y), f"{value:,}", font=label_font, fill=MUTED, anchor="rm")
+
+    tick_count = 4
+    tick_indexes = sorted(
+        {round(index * (len(series) - 1) / (tick_count - 1)) for index in range(tick_count)}
+    )
+    for index in tick_indexes:
+        x = positions[index]
+        draw.line((x, plot_top, x, plot_bottom), fill="#1a2135", width=1)
+        anchor = "lm" if index == 0 else "rm" if index == len(series) - 1 else "mm"
+        label = _date(series[index][0].isoformat()) if series[index][0] else "—"
+        _text(draw, (x, plot_bottom + 22), label, font=label_font, fill=MUTED, anchor=anchor)
+
+    smooth_points = _smooth(points)
+    area = [
+        (smooth_points[0][0], plot_bottom),
+        *smooth_points,
+        (smooth_points[-1][0], plot_bottom),
+    ]
+
+    mask = Image.new("L", (width, height), 0)
+    ImageDraw.Draw(mask).polygon(area, fill=255)
+    gradient = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    gradient_draw = ImageDraw.Draw(gradient)
+    for y in range(plot_top, plot_bottom + 1):
+        ratio = (y - plot_top) / max(1, plot_height)
+        alpha = int(70 * (1 - ratio) ** 1.6)
+        gradient_draw.line((left, y, right, y), fill=(*ACCENT_RGB, alpha))
+    overlay = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    overlay.paste(gradient, (0, 0), mask)
+    image = Image.alpha_composite(image, overlay)
+
+    glow = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ImageDraw.Draw(glow).line(smooth_points, fill=(*ACCENT_RGB, 40), width=12, joint="curve")
+    image = Image.alpha_composite(image, glow)
+    draw = ImageDraw.Draw(image)
+    draw.line(smooth_points, fill=ACCENT, width=3, joint="curve")
+
+    last_x, last_y = points[-1]
+    marker = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    ImageDraw.Draw(marker).ellipse(
+        (last_x - 10, last_y - 10, last_x + 10, last_y + 10),
+        fill=(*ACCENT_RGB, 35),
+    )
+    image = Image.alpha_composite(image, marker)
+    draw = ImageDraw.Draw(image)
+    draw.ellipse(
+        (last_x - 5, last_y - 5, last_x + 5, last_y + 5), fill=ACCENT, outline=TEXT, width=2
+    )
+    draw.ellipse((last_x - 2, last_y - 2, last_x + 2, last_y + 2), fill=TEXT)
+
     buffer = BytesIO()
-    image.save(buffer, format="PNG", optimize=True)
+    image.convert("RGB").save(buffer, format="PNG", optimize=True)
     return buffer.getvalue()

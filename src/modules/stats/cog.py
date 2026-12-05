@@ -172,7 +172,7 @@ class StatsCog(ModuleCog):
             )
             return
 
-        png = render_growth(snapshots, guild.name)
+        png = render_growth(snapshots, guild.name, days)
         current = snapshots[-1].members
         first = snapshots[0].members
         change = current - first

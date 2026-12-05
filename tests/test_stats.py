@@ -33,3 +33,22 @@ async def test_growth_chart_is_png() -> None:
     png = render_growth(snapshots, "Test server")
     assert png.startswith(b"\x89PNG\r\n\x1a\n")
     assert len(png) > 1000
+
+
+def test_growth_chart_downsamples_dense_history() -> None:
+    snapshots = [
+        Snapshot(
+            index + 1,
+            1,
+            f"2026-12-{(index % 28) + 1:02d} {index % 24:02d}:00:00",
+            100 + index // 20,
+            2,
+            1,
+            4,
+            0,
+        )
+        for index in range(1440)
+    ]
+    png = render_growth(snapshots, "Dense server", 30)
+    assert png.startswith(b"\x89PNG\r\n\x1a\n")
+    assert len(png) > 1000
