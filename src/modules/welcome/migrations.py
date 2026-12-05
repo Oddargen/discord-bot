@@ -34,4 +34,15 @@ MIGRATIONS = [
         );
         """,
     ),
+    Migration(
+        version=3,
+        statements="""
+        ALTER TABLE welcome_config
+            ADD COLUMN card_template TEXT NOT NULL DEFAULT 'aurora';
+        ALTER TABLE welcome_leave_config
+            ADD COLUMN card_template TEXT NOT NULL DEFAULT 'aurora';
+        ALTER TABLE welcome_boost_config
+            ADD COLUMN card_template TEXT NOT NULL DEFAULT 'aurora';
+        """,
+    ),
 ]

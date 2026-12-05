@@ -113,9 +113,12 @@ async def test_welcome_config(database: Database) -> None:
     config = await repo.get(1)
     assert config is not None
     assert (config.channel_id, config.message, config.enabled) == (42, "Welcome {member}", True)
+    assert config.template == "aurora"
 
     await repo.set(1, 43, "Salut")
     assert (await repo.get(1)).channel_id == 43  # type: ignore[union-attr]
+    await repo.set(1, 44, "hello", template="sunset")
+    assert (await repo.get(1)).template == "sunset"  # type: ignore[union-attr]
 
     assert await repo.disable(1) is True
     assert (await repo.get(1)).enabled is False  # type: ignore[union-attr]
@@ -126,6 +129,9 @@ async def test_welcome_config(database: Database) -> None:
     leave = await repo.get_leave(1)
     assert leave is not None
     assert (leave.channel_id, leave.message, leave.enabled) == (44, "{member} left", True)
+    assert leave.template == "aurora"
+    await repo.set_leave(1, 45, "bye", template="minimal")
+    assert (await repo.get_leave(1)).template == "minimal"  # type: ignore[union-attr]
     assert await repo.disable_leave(1) is True
     assert await repo.disable_leave(1) is False
 
@@ -134,5 +140,8 @@ async def test_welcome_config(database: Database) -> None:
     boost = await repo.get_boost(1)
     assert boost is not None
     assert (boost.channel_id, boost.message, boost.enabled) == (45, "Thanks {member}", True)
+    assert boost.template == "aurora"
+    await repo.set_boost(1, 46, "thanks", template="neon")
+    assert (await repo.get_boost(1)).template == "neon"  # type: ignore[union-attr]
     assert await repo.disable_boost(1) is True
     assert await repo.disable_boost(1) is False
