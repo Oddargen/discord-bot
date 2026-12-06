@@ -131,15 +131,6 @@ class LevelingCog(ModuleCog):
         config = await self.repo.config(message.guild.id)
         if not config["enabled"]:
             return
-        if isinstance(message.author, discord.Member):
-            role_name = {
-                5: "Bronze",
-                10: "Copper",
-                20: "Silver",
-                30: "Gold",
-                50: "Diamond",
-                70: "Obsidian",
-            }.get(new_level)
 
         if role_name:
             role = discord.utils.get(message.guild.roles, name=role_name)
@@ -163,9 +154,28 @@ class LevelingCog(ModuleCog):
         )
         if new_level <= old_level:
             return
+        if isinstance(message.author, discord.Member):
+            role_name = {
+                5: "Bronze",
+                10: "Copper",
+                20: "Silver",
+                30: "Gold",
+                50: "Diamond",
+                70: "Obsidian",
+            }.get(new_level)
 
-        channel_id = config["channel_id"]
-        channel = message.guild.get_channel(int(channel_id)) if channel_id else message.channel
+        if role_name:
+            role = discord.utils.get(message.guild.roles, name=role_name)
+            if role:
+                try:
+                    await message.author.add_roles(
+                        role,
+                        reason=f"Reached level {new_level}",
+                    )
+                except discord.HTTPException:
+                    logger.warning("Could not assign level reward role.")
+            channel_id = config["channel_id"]
+            channel = message.guild.get_channel(int(channel_id)) if channel_id else message.channel
         if isinstance(channel, discord.TextChannel):
             try:
                 await channel.send(f"""
