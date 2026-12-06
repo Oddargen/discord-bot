@@ -41,6 +41,12 @@ _COMPLETION_KEYS = (
     "completionVideoTokens",
 )
 
+# Selected models
+SELECTED_MODELS=[
+    "community/scriptsnsenses-sys/converse-1.3:free",
+    "community/Saauf/mistral-large-4",
+    "community/Davizigjojo/FreeLLMAPI"
+]
 
 @dataclass(slots=True)
 class ChatResult:
@@ -201,10 +207,8 @@ class PollinationsClient:
     async def model_for(self, guild_id: int | None, override: str | None = None) -> str:
         if override and override.strip():
             return override.strip()
-        models = await self.catalog()
-        if models:
-            return models[0]
-        return self.settings.pollinations_model or "openai"
+        
+        return SELECTED_MODELS[0]
 
     async def _models_to_try(self, model: str | None) -> list[str]:
         ordered: list[str] = []
@@ -214,10 +218,11 @@ class PollinationsClient:
                 ordered.append(value)
 
         add(model)
-        for candidate in await self.catalog():
+        for candidate in SELECTED_MODELS:
             add(candidate)
         add(self.settings.pollinations_model)
         add("openai")
+        add("openai/gpt-6-luna")
         return ordered
 
     async def chat(
