@@ -10,6 +10,7 @@ from modules.ai_chat.tools_discord import discord_search
 from modules.ai_chat.tools_github import github_lookup
 from modules.ai_chat.tools_math import safe_eval_math
 from modules.ai_chat.tools_reminder import reminder
+from modules.ai_chat.tools_get_oddargen_repos import get_oddargen_repos
 from modules.ai_chat.tools_server import (
     custom_command_lookup,
     member_info,
@@ -93,6 +94,18 @@ TOOL_DEFINITIONS: list[dict[str, Any]] = [
                 "required": ["type", "title", "data"],
             },
         },
+    },
+        {
+        "type": "function",
+        "function": {
+            "name": "get_oddargen_repos",
+            "description": "Retrieve the list and details of repositories belonging to the Oddargen GitHub organization. Use this tool when the user asks about Oddargen repositories without specifying a different owner or repository.",
+            "parameters": {
+                "type": "object",
+                "properties": {},
+                "required": []
+            }
+        }
     },
 ]
 
@@ -308,6 +321,8 @@ async def execute_tool(
     processor: Any | None = None,
 ) -> str:
     try:
+        if name == "get_oddargen_repos":
+            return get_oddargen_repos()
         if name == "safe_eval_math":
             return safe_eval_math(
                 str(arguments.get("expression") or ""),
