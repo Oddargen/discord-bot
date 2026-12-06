@@ -131,6 +131,20 @@ class LevelingCog(ModuleCog):
         config = await self.repo.config(message.guild.id)
         if not config["enabled"]:
             return
+        if isinstance(message.author, discord.Member):
+            role_name = {
+                5: "Bronze",
+                10: "Copper",
+                20: "Silver",
+                30: "Gold",
+                50: "Diamond",
+                70: "Obsidian",
+            }.get(new_level)
+
+        if role_name:
+            role = discord.utils.get(message.guild.roles, name=role_name)
+            if role:
+                await message.author.add_roles(role, reason=f"Reached level {new_level}")
 
         now = datetime.now(UTC)
         current = await self.repo.get(message.guild.id, message.author.id)
