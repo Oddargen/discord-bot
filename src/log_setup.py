@@ -30,7 +30,7 @@ _LEVEL_COLORS = {
     logging.CRITICAL: 0xED4245,
     logging.ERROR: 0xED4245,
     logging.WARNING: 0xFEE75C,
-    logging.INFO: 0x5865F2,
+    logging.INFO: 0x48E70D,
     logging.DEBUG: 0x99AAB5,
 }
 
@@ -121,7 +121,7 @@ class DiscordWebhookHandler(logging.Handler):
                 {
                     "title": f"{level} · {record.name}"[:256],
                     "description": description[:4096],
-                    "color": _LEVEL_COLORS.get(record.levelno, 0x5865F2),
+                    "color": _LEVEL_COLORS.get(record.levelno, 0x48E70D),
                     "timestamp": datetime.fromtimestamp(record.created, UTC).isoformat(),
                     "footer": {"text": f"{record.filename}:{record.lineno}"[:2048]},
                 }
