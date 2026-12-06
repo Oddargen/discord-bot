@@ -42,11 +42,12 @@ _COMPLETION_KEYS = (
 )
 
 # Selected models
-SELECTED_MODELS=[
+SELECTED_MODELS = [
     "community/scriptsnsenses-sys/converse-1.3:free",
     "community/Saauf/mistral-large-4",
-    "community/Davizigjojo/FreeLLMAPI"
+    "community/Davizigjojo/FreeLLMAPI",
 ]
+
 
 @dataclass(slots=True)
 class ChatResult:
@@ -207,7 +208,7 @@ class PollinationsClient:
     async def model_for(self, guild_id: int | None, override: str | None = None) -> str:
         if override and override.strip():
             return override.strip()
-        
+
         return SELECTED_MODELS[0]
 
     async def _models_to_try(self, model: str | None) -> list[str]:
