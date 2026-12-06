@@ -223,7 +223,6 @@ class PollinationsClient:
             add(candidate)
         add(self.settings.pollinations_model)
         add("openai")
-        add("openai/gpt-6-luna")
         return ordered
 
     async def chat(
