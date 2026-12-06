@@ -154,7 +154,15 @@ class LevelingCog(ModuleCog):
         channel = message.guild.get_channel(int(channel_id)) if channel_id else message.channel
         if isinstance(channel, discord.TextChannel):
             try:
-                await channel.send(f"🎉 {message.author.mention} reached level **{new_level}**!")
+                await channel.send(f"""
+                🎉 **LEVEL UP!** 🎉
+                ╭・⭐ **Congratulations!**
+                │
+                │ 👤 Player: {message.author.mention}
+                │ 🏆 New Level: **{new_level}**
+                │ 🚀 Keep grinding and reach the next milestone!
+                ╰・✨ Your journey continues...
+                """)
             except discord.HTTPException:
                 logger.debug("Cannot send level-up message in %s", channel.id, exc_info=True)
 
