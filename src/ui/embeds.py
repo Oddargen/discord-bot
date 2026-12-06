@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import discord
 
-COLOR_INFO = 0x5865F2
+COLOR_INFO = 0x48E70D
 COLOR_SUCCESS = 0x57F287
 COLOR_WARNING = 0xFEE75C
 COLOR_ERROR = 0xED4245
