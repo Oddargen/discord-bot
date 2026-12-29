@@ -53,12 +53,14 @@ class GitHubCog(ModuleCog):
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
         if self.webhook.enabled:
-            self._receiver_active = await self.webhook.start()
-        elif self.webhook.receiver.port:
-            logger.warning(
-                "GITHUB_WEBHOOK_PORT is set but GITHUB_WEBHOOK_SECRET is empty; "
-                "refusing unsigned deliveries and polling instead"
-            )
+            listening = await self.webhook.start()
+            self._receiver_active = listening > 0
+            if listening < len(self.webhook.urls):
+                logger.error(
+                    "Only %d of %d GitHub webhook ports could be bound; check the logs",
+                    listening,
+                    len(self.webhook.urls),
+                )
         if not self._receiver_active:
             logger.info("GitHub feed uses polling every %d minutes", POLL_MINUTES)
             self.poll.start()
@@ -155,7 +157,8 @@ class GitHubCog(ModuleCog):
         last_seen = await self.queue.last_received_at()
 
         if self._receiver_active:
-            mode = f"webhook, listening on `{self.webhook.url}`"
+            urls = "\n".join(f"• `{url}`" for url in self.webhook.urls)
+            mode = f"webhook, listening on\n{urls}"
         else:
             mode = f"polling every {POLL_MINUTES} minutes"
         last = "never"
@@ -171,8 +174,8 @@ class GitHubCog(ModuleCog):
         ]
         if not self._receiver_active:
             lines.append(
-                "Set `GITHUB_WEBHOOK_SECRET` and `GITHUB_WEBHOOK_PORT` to receive events "
-                "instantly instead of polling."
+                "Set `GITHUB_WEBHOOK_SECRETS` to entries such as `s3cret:@:8080` "
+                "to receive events instantly instead of polling."
             )
         await interaction.response.send_message(
             embed=embeds.info("GitHub feed", "\n".join(lines)), ephemeral=True

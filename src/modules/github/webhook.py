@@ -11,10 +11,12 @@ import hashlib
 import hmac
 import json
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
 
 from aiohttp import web
+
+from modules.github.endpoints import WebhookEndpoint
 
 logger = logging.getLogger(__name__)
 
@@ -123,3 +125,45 @@ class WebhookReceiver:
         await self._runner.cleanup()
         self._runner = None
         logger.info("GitHub webhook receiver stopped")
+
+
+class WebhookListeners:
+    """Every configured endpoint, started and stopped together.
+
+    Each port keeps its own secret, so a webhook configured for one repository
+    can be revoked without touching the others.
+    """
+
+    def __init__(
+        self,
+        endpoints: Sequence[WebhookEndpoint],
+        handler: DeliveryHandler,
+        *,
+        host: str = "0.0.0.0",
+    ) -> None:
+        self.endpoints = list(endpoints)
+        self.host = host
+        self._receivers = [
+            WebhookReceiver(endpoint.secret, handler, host=host, port=endpoint.port)
+            for endpoint in self.endpoints
+        ]
+
+    @property
+    def enabled(self) -> bool:
+        return any(receiver.enabled for receiver in self._receivers)
+
+    @property
+    def urls(self) -> list[str]:
+        return [receiver.url for receiver in self._receivers]
+
+    async def start(self) -> int:
+        """Bind every endpoint; returns how many are listening."""
+        listening = 0
+        for receiver in self._receivers:
+            if await receiver.start():
+                listening += 1
+        return listening
+
+    async def stop(self) -> None:
+        for receiver in self._receivers:
+            await receiver.stop()

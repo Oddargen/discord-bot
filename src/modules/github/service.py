@@ -6,7 +6,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from modules.github.formatter import format_webhook
-from modules.github.webhook import WebhookReceiver
+from modules.github.webhook import WebhookListeners
 
 if TYPE_CHECKING:
     from config import Settings
@@ -20,26 +20,23 @@ class GitHubWebhookService:
 
     def __init__(self, queue: GitHubDeliveryRepository, settings: Settings) -> None:
         self.queue = queue
-        self.receiver = WebhookReceiver(
-            settings.github_webhook_secret_value,
-            self.handle,
-            host=settings.github_webhook_host,
-            port=settings.github_webhook_port,
+        self.listeners = WebhookListeners(
+            settings.github_webhook_secrets, self.handle, host=settings.github_webhook_host
         )
 
     @property
     def enabled(self) -> bool:
-        return self.receiver.enabled
+        return self.listeners.enabled
 
     @property
-    def url(self) -> str:
-        return self.receiver.url
+    def urls(self) -> list[str]:
+        return self.listeners.urls
 
-    async def start(self) -> bool:
-        return await self.receiver.start()
+    async def start(self) -> int:
+        return await self.listeners.start()
 
     async def stop(self) -> None:
-        await self.receiver.stop()
+        await self.listeners.stop()
 
     async def handle(self, event: str, delivery_id: str, payload: dict[str, Any]) -> int:
         """Queue a delivery; returns how many guilds will see it."""
