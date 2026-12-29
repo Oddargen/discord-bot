@@ -37,6 +37,30 @@ def test_empty_optional_secrets_become_none() -> None:
     assert settings.log_webhook_url_value is None
 
 
+def test_github_webhook_defaults_to_off() -> None:
+    settings = make_settings(DISCORD_TOKEN="abc")
+    assert settings.github_webhook_secret_value is None
+    assert settings.github_webhook_port == 0
+    assert settings.github_webhook_host == "0.0.0.0"
+
+
+def test_github_webhook_settings() -> None:
+    settings = make_settings(
+        DISCORD_TOKEN="abc",
+        GITHUB_WEBHOOK_SECRET="s3cret",
+        GITHUB_WEBHOOK_PORT="8080",
+        GITHUB_WEBHOOK_HOST="127.0.0.1",
+    )
+    assert settings.github_webhook_secret_value == "s3cret"
+    assert settings.github_webhook_port == 8080
+    assert settings.github_webhook_host == "127.0.0.1"
+
+
+def test_github_webhook_port_is_validated() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(DISCORD_TOKEN="abc", GITHUB_WEBHOOK_PORT="70000")
+
+
 def test_csv_ids_and_modules() -> None:
     settings = make_settings(
         DISCORD_TOKEN="abc",

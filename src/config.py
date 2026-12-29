@@ -67,6 +67,11 @@ class Settings(BaseSettings):
     monitor_public_url: str | None = Field(default=None, validation_alias="MONITOR_PUBLIC_URL")
     monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
     github_token: SecretStr | None = Field(default=None, validation_alias="GITHUB_TOKEN")
+    github_webhook_secret: SecretStr | None = Field(
+        default=None, validation_alias="GITHUB_WEBHOOK_SECRET"
+    )
+    github_webhook_host: str = Field(default="0.0.0.0", validation_alias="GITHUB_WEBHOOK_HOST")
+    github_webhook_port: int = Field(default=0, validation_alias="GITHUB_WEBHOOK_PORT")
 
     pollinations_api_key: SecretStr | None = Field(
         default=None, validation_alias="POLLINATIONS_API_KEY"
@@ -123,6 +128,7 @@ class Settings(BaseSettings):
         "monitor_token",
         "monitor_public_url",
         "github_token",
+        "github_webhook_secret",
         "pollinations_api_key",
         "tavily_api_key",
         "brave_search_api_key",
@@ -146,6 +152,13 @@ class Settings(BaseSettings):
     def _positive_history(cls, value: int) -> int:
         if value < 10:
             raise ValueError("MONITOR_HISTORY must be at least 10 samples")
+        return value
+
+    @field_validator("github_webhook_port")
+    @classmethod
+    def _valid_webhook_port(cls, value: int) -> int:
+        if not 0 <= value <= 65535:
+            raise ValueError("GITHUB_WEBHOOK_PORT must be between 0 and 65535")
         return value
 
     @field_validator("ai_chat_max_history")
@@ -195,6 +208,10 @@ class Settings(BaseSettings):
     @property
     def github_token_value(self) -> str | None:
         return self.github_token.get_secret_value() if self.github_token else None
+
+    @property
+    def github_webhook_secret_value(self) -> str | None:
+        return self.github_webhook_secret.get_secret_value() if self.github_webhook_secret else None
 
     @property
     def pollinations_key_value(self) -> str | None:

@@ -1,4 +1,4 @@
-"""GitHub module: issues, pull requests, commits and releases feed."""
+"""GitHub module: releases, issues, comments and commits feed."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 MODULE = ModuleMetadata(
     name="github",
-    description="GitHub repository feed: issues, pull requests, commits and releases",
+    description="GitHub repository feed: releases, issues, comments, pull requests and commits",
     requires_database=True,
 )
 
