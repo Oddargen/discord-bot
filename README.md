@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-214%20passed-3fb950" alt="Tests: 214 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-217%20passed-3fb950" alt="Tests: 217 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -399,8 +399,20 @@ Three variables, then the bot can register the webhook for you:
 ```dotenv
 GITHUB_WEBHOOK_PORT=8080
 GITHUB_WEBHOOK_PUBLIC_URL=https://bot.example.com
-GITHUB_TOKEN=<a token with the admin:repo_hook scope>
+GITHUB_TOKEN=<a token that can manage webhooks>
 ```
+
+The token must be allowed to write webhooks: on a classic token add the
+`admin:repo_hook` scope; on a fine-grained token set **Repository permissions →
+Webhooks: Read and write** and make sure the repository is in the token's
+*Selected repositories* list.
+
+A fine-grained token created under an organisation also needs that organisation
+to approve it. While its page says *waiting admin approval*, the token reads
+nothing and GitHub answers `403 Resource not accessible by personal access
+token`, permission boxes ticked or not. `/github webhook register` checks whether
+the token can read the repository before blaming a permission, so the error says
+which of the two it is.
 
 `GITHUB_WEBHOOK_PUBLIC_URL` is the address GitHub can reach, without the path:
 the receiver listens on `POST /github/webhook`, so the URL handed to GitHub is
@@ -438,9 +450,8 @@ one hook, and each receives the events for the repositories it tracks,
 A delivery is accepted only if its `X-Hub-Signature-256` matches one of the
 registered secrets, so anything unsigned or wrongly signed gets 401. Every secret
 is compared, so the response time does not say which one matched. If you cannot
-use a token with the `admin:repo_hook` scope, set `GITHUB_WEBHOOK_SECRET` and add
-the webhook by hand instead: that secret is accepted in addition to the
-registered ones.
+give the token those permissions, set `GITHUB_WEBHOOK_SECRET` and add the webhook
+by hand instead: that secret is accepted in addition to the registered ones.
 
 Without `GITHUB_WEBHOOK_PORT` the receiver stays off and the bot polls instead.
 GitHub does not redeliver a failed delivery, and a delivery that takes more than
