@@ -16,8 +16,6 @@ from typing import Any
 
 from aiohttp import web
 
-from modules.github.endpoints import WebhookEndpoint
-
 logger = logging.getLogger(__name__)
 
 WEBHOOK_PATH = "/github/webhook"
@@ -28,6 +26,7 @@ DELIVERY_HEADER = "X-GitHub-Delivery"
 MAX_BODY = 8 * 1024 * 1024
 
 DeliveryHandler = Callable[[str, str, dict[str, Any]], Awaitable[int]]
+SecretsProvider = Callable[[], Awaitable[Sequence[str]]]
 
 
 def verify_signature(secret: str, body: bytes, signature: str | None) -> bool:
@@ -38,12 +37,25 @@ def verify_signature(secret: str, body: bytes, signature: str | None) -> bool:
     return hmac.compare_digest(digest, signature.removeprefix("sha256="))
 
 
-def create_app(secret: str, handler: DeliveryHandler) -> web.Application:
+def verify_any(secrets: Sequence[str], body: bytes, signature: str | None) -> bool:
+    """Accept a delivery signed with any registered secret.
+
+    Every secret is tried, so the time taken does not say which one matched.
+    """
+    if not signature:
+        return False
+    matched = False
+    for secret in secrets:
+        matched |= verify_signature(secret, body, signature)
+    return matched
+
+
+def create_app(secrets: SecretsProvider, handler: DeliveryHandler) -> web.Application:
     app = web.Application(client_max_size=MAX_BODY)
 
     async def webhook(request: web.Request) -> web.Response:
         body = await request.read()
-        if not verify_signature(secret, body, request.headers.get(SIGNATURE_HEADER)):
+        if not verify_any(await secrets(), body, request.headers.get(SIGNATURE_HEADER)):
             logger.warning("Rejected GitHub delivery remote=%s", request.remote)
             return web.json_response({"error": "invalid signature"}, status=401)
 
@@ -79,32 +91,37 @@ class WebhookReceiver:
 
     def __init__(
         self,
-        secret: str | None,
+        secrets: SecretsProvider,
         handler: DeliveryHandler,
         *,
         host: str = "0.0.0.0",
         port: int = 0,
+        public_url: str | None = None,
     ) -> None:
-        self.secret = secret or ""
+        self.secrets = secrets
         self.handler = handler
         self.host = host
         self.port = port
+        self.public_url = public_url
         self._runner: web.AppRunner | None = None
 
     @property
     def enabled(self) -> bool:
-        """A receiver without a secret would accept forged deliveries."""
-        return bool(self.secret) and self.port > 0
+        """Listening is safe without a secret: every delivery is rejected."""
+        return self.port > 0
 
     @property
     def url(self) -> str:
+        """The address GitHub must call, preferring the configured public URL."""
+        if self.public_url:
+            return f"{self.public_url.rstrip('/')}{WEBHOOK_PATH}"
         host = "127.0.0.1" if self.host in {"0.0.0.0", "::", ""} else self.host
         return f"http://{host}:{self.port}{WEBHOOK_PATH}"
 
     async def start(self) -> bool:
         if not self.enabled:
             return False
-        runner = web.AppRunner(create_app(self.secret, self.handler), access_log=None)
+        runner = web.AppRunner(create_app(self.secrets, self.handler), access_log=None)
         await runner.setup()
         site = web.TCPSite(runner, self.host, self.port)
         try:
@@ -125,45 +142,3 @@ class WebhookReceiver:
         await self._runner.cleanup()
         self._runner = None
         logger.info("GitHub webhook receiver stopped")
-
-
-class WebhookListeners:
-    """Every configured endpoint, started and stopped together.
-
-    Each port keeps its own secret, so a webhook configured for one repository
-    can be revoked without touching the others.
-    """
-
-    def __init__(
-        self,
-        endpoints: Sequence[WebhookEndpoint],
-        handler: DeliveryHandler,
-        *,
-        host: str = "0.0.0.0",
-    ) -> None:
-        self.endpoints = list(endpoints)
-        self.host = host
-        self._receivers = [
-            WebhookReceiver(endpoint.secret, handler, host=host, port=endpoint.port)
-            for endpoint in self.endpoints
-        ]
-
-    @property
-    def enabled(self) -> bool:
-        return any(receiver.enabled for receiver in self._receivers)
-
-    @property
-    def urls(self) -> list[str]:
-        return [receiver.url for receiver in self._receivers]
-
-    async def start(self) -> int:
-        """Bind every endpoint; returns how many are listening."""
-        listening = 0
-        for receiver in self._receivers:
-            if await receiver.start():
-                listening += 1
-        return listening
-
-    async def stop(self) -> None:
-        for receiver in self._receivers:
-            await receiver.stop()

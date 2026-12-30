@@ -6,7 +6,6 @@ import pytest
 from pydantic import ValidationError
 
 from config import Settings
-from modules.github.endpoints import WebhookEndpoint
 
 
 def make_settings(**env: str) -> Settings:
@@ -40,26 +39,34 @@ def test_empty_optional_secrets_become_none() -> None:
 
 def test_github_webhook_defaults_to_off() -> None:
     settings = make_settings(DISCORD_TOKEN="abc")
-    assert settings.github_webhook_secrets == []
+    assert settings.github_webhook_secret_value is None
+    assert settings.github_webhook_port == 0
     assert settings.github_webhook_host == "0.0.0.0"
+    assert settings.github_webhook_public_url is None
 
 
-def test_github_webhook_secrets_carry_their_port() -> None:
+def test_github_webhook_settings() -> None:
     settings = make_settings(
         DISCORD_TOKEN="abc",
-        GITHUB_WEBHOOK_SECRETS="s3cret:@:8080; other:@:8081",
+        GITHUB_WEBHOOK_SECRET="s3cret",
+        GITHUB_WEBHOOK_PORT="8080",
         GITHUB_WEBHOOK_HOST="127.0.0.1",
+        GITHUB_WEBHOOK_PUBLIC_URL="https://bot.example.com:8080/",
     )
-    assert settings.github_webhook_secrets == [
-        WebhookEndpoint(secret="s3cret", port=8080),
-        WebhookEndpoint(secret="other", port=8081),
-    ]
+    assert settings.github_webhook_secret_value == "s3cret"
+    assert settings.github_webhook_port == 8080
     assert settings.github_webhook_host == "127.0.0.1"
+    assert settings.github_webhook_public_url == "https://bot.example.com:8080"
 
 
-def test_github_webhook_secrets_are_validated() -> None:
+def test_github_webhook_port_is_validated() -> None:
     with pytest.raises(ValidationError):
-        make_settings(DISCORD_TOKEN="abc", GITHUB_WEBHOOK_SECRETS="no-port-here")
+        make_settings(DISCORD_TOKEN="abc", GITHUB_WEBHOOK_PORT="70000")
+
+
+def test_github_webhook_public_url_must_be_absolute() -> None:
+    with pytest.raises(ValidationError):
+        make_settings(DISCORD_TOKEN="abc", GITHUB_WEBHOOK_PUBLIC_URL="bot.example.com")
 
 
 def test_csv_ids_and_modules() -> None:

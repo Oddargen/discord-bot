@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-212%20passed-3fb950" alt="Tests: 212 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-214%20passed-3fb950" alt="Tests: 214 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -55,7 +55,7 @@ know anything about features, so adding one never means editing the core.
 | `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
 | `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
 | `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
-| `github` | `/github channel` `/github add` `/github remove` `/github list` `/github status` | Webhook-driven feed for releases, issues, comments, pull requests and commits |
+| `github` | `/github channel` `/github add` `/github remove` `/github list` `/github status` `/github webhook register\|list\|remove` | Webhook-driven feed for releases, issues, comments, pull requests and commits |
 | `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
 
 ## Welcome cards
@@ -388,47 +388,64 @@ request activity, reviews and pushes. Two steps set it up.
 
 1. In `/config` → GitHub, pick a notification channel and list repositories as
    `owner/repo`, separated by commas (or use `/github add`).
-2. Give GitHub a way to reach the bot: let GitHub push events (instant, no API
-   quota) or let the bot poll (works anywhere, up to five minutes late).
+2. Let GitHub push events (instant, no API quota) with `/github webhook
+   register`, or let the bot poll (works anywhere, up to five minutes late).
    `/github status` shows which mode is active.
 
 ### Webhooks
 
-List one `secret:@:port` entry per webhook, separated by commas or semicolons,
-then restart:
+Three variables, then the bot can register the webhook for you:
 
 ```dotenv
-GITHUB_WEBHOOK_SECRETS=first-repo-secret:@:8080, second-repo-secret:@:8081
+GITHUB_WEBHOOK_PORT=8080
+GITHUB_WEBHOOK_PUBLIC_URL=https://bot.example.com
+GITHUB_TOKEN=<a token with the admin:repo_hook scope>
 ```
 
-The secret and its port travel together, so an entry cannot be paired with the
-wrong port, and each port keeps its own secret: a webhook that leaks or needs to
-be rotated is replaced on its own, without touching the others. The port is
-required and the parser reads the separator from the right, so a secret may
-contain `:@:` itself. A malformed entry stops the bot at startup with the secret
-masked in the message, rather than leaving a port silently closed.
+`GITHUB_WEBHOOK_PUBLIC_URL` is the address GitHub can reach, without the path:
+the receiver listens on `POST /github/webhook`, so the URL handed to GitHub is
+`https://bot.example.com/github/webhook`. `GITHUB_WEBHOOK_HOST` defaults to
+`0.0.0.0`; use `127.0.0.1` behind a reverse proxy. Behind Docker, publish the
+port (see [Docker](#docker)).
 
-The bot listens on `POST /github/webhook` on each port, and `/github status`
-shows every URL. In each repository (or once for the whole organisation), open
-**Settings → Webhooks → Add webhook**:
+Then, in the server:
 
-- **Payload URL**: one of the URLs shown by `/github status`
-- **Content type**: `application/json`
-- **Secret**: the secret of that same entry
-- **Events**: *Let me select individual events* → Releases, Issues, Issue
-  comments, Pull requests, Pull request reviews, Pushes
+```
+/github webhook register owner/repo
+```
 
-A secret is only accepted on the port it is declared with, so a delivery signed
-with another entry's secret is rejected. `GITHUB_WEBHOOK_HOST` defaults to
-`0.0.0.0`; set it to `127.0.0.1` when a reverse proxy forwards the requests.
-Behind Docker, publish every port (see [Docker](#docker)).
+The bot generates a 32-byte secret, creates the hook through the GitHub API with
+every event it understands — releases, issues, issue comments, pull requests,
+pull request reviews and pushes — stores the secret next to the repository and
+starts accepting deliveries signed with it. Nothing is copied by hand: the
+secret never leaves the bot and GitHub.
 
-Deliveries are checked against `X-Hub-Signature-256` and anything unsigned or
-wrongly signed is rejected with 401, so a secret is mandatory. Without any entry
-the receiver stays off and the bot polls instead. GitHub does not redeliver a
-failed delivery, and a delivery that takes more than ten seconds counts as
-failed, so the handler only writes the event to SQLite and answers at once. If
-one port cannot be bound the others keep working and the failure is logged.
+- `/github webhook list` shows every registered hook and flags the ones whose URL
+  no longer matches `GITHUB_WEBHOOK_PUBLIC_URL` (after a domain change, register
+  them again).
+- `/github webhook remove owner/repo` deletes the hook on GitHub and forgets its
+  secret. Without a token it only forgets it locally and asks you to delete the
+  hook by hand.
+- Registering an already registered repository updates the hook in place with a
+  fresh secret, so the old secret stops working immediately. A hook deleted on
+  GitHub is recreated on the next registration.
+
+Registering also adds the repository to the server's tracked list. A hook is per
+repository, not per server: several servers tracking the same repository share
+one hook, and each receives the events for the repositories it tracks,
+`/github remove` only stops the local notifications and leaves the hook alone.
+
+A delivery is accepted only if its `X-Hub-Signature-256` matches one of the
+registered secrets, so anything unsigned or wrongly signed gets 401. Every secret
+is compared, so the response time does not say which one matched. If you cannot
+use a token with the `admin:repo_hook` scope, set `GITHUB_WEBHOOK_SECRET` and add
+the webhook by hand instead: that secret is accepted in addition to the
+registered ones.
+
+Without `GITHUB_WEBHOOK_PORT` the receiver stays off and the bot polls instead.
+GitHub does not redeliver a failed delivery, and a delivery that takes more than
+ten seconds counts as failed, so the handler only writes the event to SQLite and
+answers at once.
 
 A single worker posts the queue every five seconds, grouping events per channel
 into messages of up to ten embeds. That keeps a busy repository from hitting
@@ -530,8 +547,8 @@ docker compose up -d --build
 
 The compose file stores the SQLite database in the `bot-data` volume and restarts the
 bot unless it is stopped. The image runs as an unprivileged user and stops cleanly on
-SIGTERM. To receive GitHub webhooks, uncomment the `ports` entries so each published
-port matches one `GITHUB_WEBHOOK_SECRETS` entry.
+SIGTERM. To receive GitHub webhooks, uncomment the `ports` entry so the published
+port matches `GITHUB_WEBHOOK_PORT`.
 
 ## Development
 

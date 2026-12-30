@@ -8,8 +8,6 @@ from typing import Annotated, Any
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from modules.github.endpoints import WebhookEndpoint, parse_endpoints
-
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 
@@ -69,10 +67,14 @@ class Settings(BaseSettings):
     monitor_public_url: str | None = Field(default=None, validation_alias="MONITOR_PUBLIC_URL")
     monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
     github_token: SecretStr | None = Field(default=None, validation_alias="GITHUB_TOKEN")
-    github_webhook_secrets: Annotated[list[WebhookEndpoint], NoDecode] = Field(
-        default_factory=list, validation_alias="GITHUB_WEBHOOK_SECRETS"
+    github_webhook_secret: SecretStr | None = Field(
+        default=None, validation_alias="GITHUB_WEBHOOK_SECRET"
     )
+    github_webhook_port: int = Field(default=0, validation_alias="GITHUB_WEBHOOK_PORT")
     github_webhook_host: str = Field(default="0.0.0.0", validation_alias="GITHUB_WEBHOOK_HOST")
+    github_webhook_public_url: str | None = Field(
+        default=None, validation_alias="GITHUB_WEBHOOK_PUBLIC_URL"
+    )
 
     pollinations_api_key: SecretStr | None = Field(
         default=None, validation_alias="POLLINATIONS_API_KEY"
@@ -112,12 +114,22 @@ class Settings(BaseSettings):
     def _parse_module_names(cls, value: Any) -> list[str]:
         return [name.lower() for name in _split_csv(value)]
 
-    @field_validator("github_webhook_secrets", mode="before")
+    @field_validator("github_webhook_port")
     @classmethod
-    def _parse_webhook_secrets(cls, value: Any) -> Any:
-        if isinstance(value, str):
-            return parse_endpoints(value)
-        return [] if value is None else value
+    def _valid_webhook_port(cls, value: int) -> int:
+        if not 0 <= value <= 65535:
+            raise ValueError("GITHUB_WEBHOOK_PORT must be between 0 and 65535")
+        return value
+
+    @field_validator("github_webhook_public_url")
+    @classmethod
+    def _valid_public_url(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        url = value.strip().rstrip("/")
+        if not url.lower().startswith(("http://", "https://")):
+            raise ValueError("GITHUB_WEBHOOK_PUBLIC_URL must start with http:// or https://")
+        return url
 
     @field_validator("log_level")
     @classmethod
@@ -136,6 +148,8 @@ class Settings(BaseSettings):
         "monitor_token",
         "monitor_public_url",
         "github_token",
+        "github_webhook_secret",
+        "github_webhook_public_url",
         "pollinations_api_key",
         "tavily_api_key",
         "brave_search_api_key",

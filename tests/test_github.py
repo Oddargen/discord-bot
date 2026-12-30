@@ -273,3 +273,10 @@ def test_github_commands_are_unchanged() -> None:
         "list",
         "status",
     }
+
+
+def test_webhook_commands_are_nested_under_github() -> None:
+    from modules.github.cog import GitHubCog
+
+    names = {command.qualified_name for command in GitHubCog.github.walk_commands()}
+    assert {"github webhook register", "github webhook list", "github webhook remove"} <= names
