@@ -17,6 +17,7 @@ from discord.ext import tasks
 from cog import ModuleCog
 from errors import UserError
 from guild_settings import GuildSettings
+from modules.github.browse import GitHubRepoLister
 from modules.github.formatter import format_event
 from modules.github.hooks import (
     EVENTS,
@@ -27,6 +28,7 @@ from modules.github.hooks import (
     new_secret,
     now_iso,
 )
+from modules.github.picker import RepoPicker
 from modules.github.publisher import GitHubPublisher
 from modules.github.queue import FAILED, PENDING, GitHubDeliveryRepository
 from modules.github.repository import GitHubSeenRepository
@@ -238,6 +240,54 @@ class GitHubCog(ModuleCog):
             embed=embeds.success("Webhook registered", "\n".join(lines)), ephemeral=True
         )
 
+    @webhook.command(
+        name="browse",
+        description="Pick repositories from a list and register their webhooks at once.",
+    )
+    @app_commands.describe(owner="GitHub user or organisation to list")
+    @app_commands.default_permissions(manage_guild=True)
+    async def browse_webhooks(
+        self, interaction: discord.Interaction, owner: str | None = None
+    ) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        if not self.bot.settings.github_webhook_public_url:
+            raise UserError(
+                "Set `GITHUB_WEBHOOK_PUBLIC_URL` to the address GitHub can reach, then restart."
+            )
+        token = self.bot.settings.github_token_value
+        if not token:
+            raise UserError(
+                "Set `GITHUB_TOKEN` to a token that can manage webhooks — `admin:repo_hook` "
+                "on a classic token, `Webhooks: Read and write` on a fine-grained one — "
+                "then restart."
+            )
+        tracked = await self.settings.get_list(interaction.guild_id, "github_repos")
+        owner = (owner or self._guess_owner(tracked) or "").strip()
+        if not owner:
+            raise UserError(
+                "Say which user or organisation to list: `/github webhook browse Oddargen`."
+            )
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        try:
+            repos = await self._repo_lister(token).list(owner)
+        except GitHubHookError as exc:
+            raise UserError(str(exc)) from exc
+        if not repos:
+            raise UserError(f"`{owner}` has no repository this token can see.")
+
+        view = RepoPicker(
+            owner=owner,
+            repos=repos,
+            tracked=set(tracked),
+            invoker_id=interaction.user.id,
+            on_register=self._register_many,
+            receiver_ready=self._receiver_active,
+        )
+        message = await interaction.followup.send(embed=view.embed(), view=view, ephemeral=True)
+        view.message = message if isinstance(message, discord.Message) else None
+
     @webhook.command(name="list", description="List the webhooks the bot created on GitHub.")
     async def list_webhooks(self, interaction: discord.Interaction) -> None:
         if interaction.guild_id is None:
@@ -282,6 +332,61 @@ class GitHubCog(ModuleCog):
             description += "\nDelete the hook in the repository settings on GitHub to stop it."
         await self._finish(interaction, embeds.success("Webhook removed", description))
 
+    def _guess_owner(self, tracked: list[str]) -> str | None:
+        return tracked[0].split("/")[0] if tracked else None
+
+    async def _register_many(
+        self, interaction: discord.Interaction, repos: list[str]
+    ) -> discord.Embed:
+        """Register every picked repository, then track it in this server."""
+        token = self.bot.settings.github_token_value
+        if not token:
+            raise UserError("Set `GITHUB_TOKEN` so the bot can create webhooks, then restart.")
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        current = self.webhook.url
+        registered: list[str] = []
+        skipped: list[str] = []
+        failed: list[str] = []
+        for repo in repos:
+            existing = await self.hooks.get(repo)
+            if existing is not None and existing.url == current:
+                skipped.append(repo)
+                continue
+            try:
+                hook = await self._register(repo, token)
+            except UserError as exc:
+                failed.append(f"`{repo}` — {exc}")
+                continue
+            registered.append(hook.repo)
+
+        tracked = await self.settings.get_list(interaction.guild_id, "github_repos")
+        lowered = {item.lower() for item in tracked}
+        added = [repo for repo in registered + skipped if repo.lower() not in lowered]
+        if added:
+            await self.settings.set(
+                interaction.guild_id, "github_repos", ",".join([*tracked, *added])
+            )
+
+        lines = [f"{len(registered)} webhook(s) registered on `{current}`."]
+        if skipped:
+            lines.append(f"{len(skipped)} already registered, left untouched.")
+        if added:
+            lines.append(f"Now tracking {', '.join(f'`{repo}`' for repo in added[:10])}.")
+        channel_id = await self.settings.get_int(interaction.guild_id, "github_channel_id")
+        if channel_id is None and interaction.channel_id is not None:
+            await self.settings.set(
+                interaction.guild_id, "github_channel_id", str(interaction.channel_id)
+            )
+            lines.append(f"No channel was set: posting to <#{interaction.channel_id}>.")
+        if failed:
+            lines.append("**Failed:**\n" + "\n".join(failed[:10]))
+        if not self._receiver_active:
+            lines.append("The receiver is off: events will not arrive until it is on.")
+        build = embeds.warning if failed else embeds.success
+        title = "Some webhooks failed" if failed else "Webhooks registered"
+        return build(title, "\n".join(lines))
+
     async def _register(self, repo: str, token: str) -> GitHubHook:
         url = self.webhook.url
         secret = new_secret()
@@ -307,6 +412,9 @@ class GitHubCog(ModuleCog):
 
     def _hook_client(self, token: str) -> GitHubHookClient:
         return GitHubHookClient(self._ensure_session(), token)
+
+    def _repo_lister(self, token: str) -> GitHubRepoLister:
+        return GitHubRepoLister(self._ensure_session(), token)
 
     async def _finish(self, interaction: discord.Interaction, embed: discord.Embed) -> None:
         if interaction.response.is_done():

@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-217%20passed-3fb950" alt="Tests: 217 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-235%20passed-3fb950" alt="Tests: 235 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -55,7 +55,7 @@ know anything about features, so adding one never means editing the core.
 | `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
 | `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
 | `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
-| `github` | `/github channel` `/github add` `/github remove` `/github list` `/github status` `/github webhook register\|list\|remove` | Webhook-driven feed for releases, issues, comments, pull requests and commits |
+| `github` | `/github channel` `/github add` `/github remove` `/github list` `/github status` `/github webhook register\|browse\|list\|remove` | Webhook-driven feed for releases, issues, comments, pull requests and commits |
 | `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
 
 ## Welcome cards
@@ -431,6 +431,25 @@ every event it understands — releases, issues, issue comments, pull requests,
 pull request reviews and pushes — stores the secret next to the repository and
 starts accepting deliveries signed with it. Nothing is copied by hand: the
 secret never leaves the bot and GitHub.
+
+To register several repositories at once, list them first:
+
+```
+/github webhook browse Oddargen
+```
+
+The panel shows that owner's repositories, most recently pushed first, marking the
+ones already tracked, private or archived. Tick as many as you want, page through
+with ◀ ▶ (25 per page) and press **Register**: each ticked repository gets its own
+secret and hook in one go, up to 50 at a time. A repository whose hook already
+points at the current URL is left untouched, so pressing Register twice rotates
+nothing, and a repository that already has a hook is added to the tracked list
+without being disturbed. Per-repository failures are listed together, so one
+repository the token cannot reach does not undo the others.
+
+The owner defaults to the owner of the first tracked repository, so `browse` on its
+own usually suffices. Listing private repositories needs a token that can read
+them, and the panel only offers what the token can see.
 
 - `/github webhook list` shows every registered hook and flags the ones whose URL
   no longer matches `GITHUB_WEBHOOK_PUBLIC_URL` (after a domain change, register
