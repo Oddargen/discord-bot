@@ -30,15 +30,24 @@ class FakeGitHub:
         self.hooks: dict[int, dict[str, Any]] = {}
         self.status = {"POST": 201, "PATCH": 200, "DELETE": 204}
         self.scopes: str | None = None
+        self.repo_status = 200
         self.next_id = 77
 
     def app(self) -> web.Application:
         application = web.Application()
         application.router.add_get("/user", self.user)
+        application.router.add_get("/repos/{owner}/{repo}", self.read_repo)
         application.router.add_post("/repos/{owner}/{repo}/hooks", self.create)
         application.router.add_patch("/repos/{owner}/{repo}/hooks/{hook_id}", self.update)
         application.router.add_delete("/repos/{owner}/{repo}/hooks/{hook_id}", self.delete)
         return application
+
+    async def read_repo(self, request: web.Request) -> web.Response:
+        if self.repo_status != 200:
+            return web.json_response({"message": "nope"}, status=self.repo_status)
+        return web.json_response(
+            {"full_name": f"{request.match_info['owner']}/{request.match_info['repo']}"}
+        )
 
     async def user(self, request: web.Request) -> web.Response:
         headers = {} if self.scopes is None else {"X-OAuth-Scopes": self.scopes}
@@ -258,6 +267,7 @@ async def test_forbidden_hint_names_the_fine_grained_permission(database) -> Non
 async def test_missing_repository_hint_mentions_the_selected_list(database) -> None:
     fake = FakeGitHub()
     fake.status["POST"] = 404
+    fake.repo_status = 404
     async with TestServer(fake.app()) as server:
         cog = await build(database, make_settings(), server)
         try:
@@ -265,6 +275,24 @@ async def test_missing_repository_hint_mentions_the_selected_list(database) -> N
                 await cog.register_webhook.callback(cog, FakeInteraction(), "o/r")
         finally:
             await cog.cog_unload()
+
+
+async def test_unreadable_repository_points_at_the_token_approval(database) -> None:
+    """A fine-grained token still waiting for the organisation's approval."""
+    fake = FakeGitHub()
+    fake.status["POST"] = 403
+    fake.repo_status = 404
+    async with TestServer(fake.app()) as server:
+        cog = await build(database, make_settings(), server)
+        try:
+            with pytest.raises(UserError) as excinfo:
+                await cog.register_webhook.callback(cog, FakeInteraction(), "o/r")
+        finally:
+            await cog.cog_unload()
+
+    message = str(excinfo.value)
+    assert "cannot read this repository" in message
+    assert "approved" in message
 
 
 async def test_remove_deletes_the_hook_on_github(database) -> None:

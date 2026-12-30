@@ -173,34 +173,60 @@ class GitHubHookClient:
         status, payload = await self._request("POST", self._url(repo), json=body)
         hook_id = payload.get("id")
         if status not in (200, 201) or not isinstance(hook_id, int):
-            raise await self._failure(status, payload, "create")
+            raise await self._failure(repo, status, payload, "create")
         return hook_id
 
     async def update(self, repo: str, hook_id: int, url: str, secret: str) -> None:
         body = {"active": True, "events": list(EVENTS), "config": self._config(url, secret)}
         status, payload = await self._request("PATCH", self._url(repo, hook_id), json=body)
         if status not in (200, 201):
-            raise await self._failure(status, payload, "update")
+            raise await self._failure(repo, status, payload, "update")
 
     async def delete(self, repo: str, hook_id: int) -> None:
         status, payload = await self._request("DELETE", self._url(repo, hook_id))
         if status not in (204, 404):
-            raise await self._failure(status, payload, "delete")
+            raise await self._failure(repo, status, payload, "delete")
 
-    async def _failure(self, status: int, payload: dict[str, Any], action: str) -> GitHubHookError:
+    async def _failure(
+        self, repo: str, status: int, payload: dict[str, Any], action: str
+    ) -> GitHubHookError:
         hint = HINTS.get(status)
-        if status == 403:
-            scopes = await self._token_scopes()
-            hint = (
-                f"the token scopes are {scopes}; a classic token needs admin:repo_hook"
-                if scopes
-                else FINE_GRAINED_HINT
-            )
-        elif status == 404:
-            hint = (
-                "the repository does not exist, or it is not in the token's selected repositories"
-            )
+        if status in (403, 404):
+            hint = await self._permission_hint(repo)
         return GitHubHookError(_describe(status, payload, action, hint), status)
+
+    async def _permission_hint(self, repo: str) -> str:
+        """Say what is missing, using what the token can actually reach.
+
+        A token that cannot even read the repository lacks access, not a
+        permission: on a fine-grained token that means an unselected repository
+        or a request still waiting for the organisation's approval.
+        """
+        if await self._can_read(repo) is False:
+            return (
+                "the token cannot read this repository — add it to the fine-grained "
+                "token's selected repositories and make sure the organisation approved "
+                "the token, or give a classic token the repo scope"
+            )
+        scopes = await self._token_scopes()
+        if scopes:
+            return f"the token scopes are {scopes}; a classic token needs admin:repo_hook"
+        return FINE_GRAINED_HINT
+
+    async def _can_read(self, repo: str) -> bool | None:
+        try:
+            async with self.session.get(
+                f"{self.api_url}/repos/{repo}",
+                headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(10),
+            ) as response:
+                if response.status == 200:
+                    return True
+                if response.status in (401, 403, 404):
+                    return False
+                return None
+        except (TimeoutError, aiohttp.ClientError):
+            return None
 
     async def _token_scopes(self) -> str | None:
         """Classic token scopes, or ``None`` when the token does not report any.
