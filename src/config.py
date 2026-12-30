@@ -8,6 +8,8 @@ from typing import Annotated, Any
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from modules.github.endpoints import WebhookEndpoint, parse_endpoints
+
 LOG_LEVELS = ("CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG")
 
 
@@ -67,6 +69,10 @@ class Settings(BaseSettings):
     monitor_public_url: str | None = Field(default=None, validation_alias="MONITOR_PUBLIC_URL")
     monitor_cpu_limit: float = Field(default=25.0, validation_alias="MONITOR_CPU_LIMIT")
     github_token: SecretStr | None = Field(default=None, validation_alias="GITHUB_TOKEN")
+    github_webhook_secrets: Annotated[list[WebhookEndpoint], NoDecode] = Field(
+        default_factory=list, validation_alias="GITHUB_WEBHOOK_SECRETS"
+    )
+    github_webhook_host: str = Field(default="0.0.0.0", validation_alias="GITHUB_WEBHOOK_HOST")
 
     pollinations_api_key: SecretStr | None = Field(
         default=None, validation_alias="POLLINATIONS_API_KEY"
@@ -105,6 +111,13 @@ class Settings(BaseSettings):
     @classmethod
     def _parse_module_names(cls, value: Any) -> list[str]:
         return [name.lower() for name in _split_csv(value)]
+
+    @field_validator("github_webhook_secrets", mode="before")
+    @classmethod
+    def _parse_webhook_secrets(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return parse_endpoints(value)
+        return [] if value is None else value
 
     @field_validator("log_level")
     @classmethod
@@ -195,6 +208,10 @@ class Settings(BaseSettings):
     @property
     def github_token_value(self) -> str | None:
         return self.github_token.get_secret_value() if self.github_token else None
+
+    @property
+    def github_webhook_secret_value(self) -> str | None:
+        return self.github_webhook_secret.get_secret_value() if self.github_webhook_secret else None
 
     @property
     def pollinations_key_value(self) -> str | None:

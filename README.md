@@ -6,7 +6,7 @@
   <a href="https://www.python.org/"><img src="https://img.shields.io/badge/python-3.11%20%7C%203.12%20%7C%203.13-3776AB?logo=python&amp;logoColor=white" alt="Python 3.11–3.13"></a>
   <a href="https://github.com/Rapptz/discord.py"><img src="https://img.shields.io/badge/discord.py-2.4%2B-5865F2?logo=discord&amp;logoColor=white" alt="discord.py 2.4+"></a>
   <a href="https://github.com/astral-sh/ruff"><img src="https://img.shields.io/badge/lint-ruff-261230" alt="Lint: Ruff"></a>
-  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-167%20passed-3fb950" alt="Tests: 167 passed"></a>
+  <a href="https://github.com/Oddargen/discord-bot/actions/workflows/ci.yml"><img src="https://img.shields.io/badge/tests-212%20passed-3fb950" alt="Tests: 212 passed"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="License: MIT"></a>
   <a href="Dockerfile"><img src="https://img.shields.io/badge/docker-ready-2496ED?logo=docker&amp;logoColor=white" alt="Docker ready"></a>
 </p>
@@ -55,7 +55,7 @@ know anything about features, so adding one never means editing the core.
 | `tickets` | `/ticket panel` `/ticket close` `/ticket claim` `/ticket add` `/ticket remove` `/ticket stats` `/ticket form add\|remove\|list\|clear` | Ticket forms, private channels, claims, HTML transcripts and staff statistics |
 | `tempvoice` | `/tempvoice setup` `/tempvoice disable` `/tempvoice status` `/tempvoice rename` | Join-to-create temporary voice channels, deleted when empty |
 | `custom` | `/customcommand add\|remove\|list\|prefix` `/autoresponder add\|remove\|list` | Per-server custom commands and automatic message replies |
-| `github` | `/github channel` `/github add` `/github remove` `/github list` | GitHub feed for issues, pull requests, commits and releases |
+| `github` | `/github channel` `/github add` `/github remove` `/github list` `/github status` | Webhook-driven feed for releases, issues, comments, pull requests and commits |
 | `extras` | `/autorole` `/leveling` `/utility` `/embed create` `/suggestion` `/reminder` `/reactionrole` `/giveaway` | Autorole, XP levels, information commands, embeds, suggestions, reminders, reaction roles and giveaways |
 
 ## Welcome cards
@@ -383,12 +383,68 @@ The snapshots are stored in SQLite, so an unlock still works after a restart.
 
 ## GitHub feed
 
-In `/config` → GitHub, pick a notification channel and list repositories as
-`owner/repo`, separated by commas. The bot polls the GitHub events API every
-five minutes and posts issues, pull requests, commits and releases. The first
-poll records the existing events silently, so the channel is not flooded.
-Set `GITHUB_TOKEN` in `.env` to raise the API rate limit; public repositories
-work without it.
+The feed posts releases, new issues, comments on issues and pull requests, pull
+request activity, reviews and pushes. Two steps set it up.
+
+1. In `/config` → GitHub, pick a notification channel and list repositories as
+   `owner/repo`, separated by commas (or use `/github add`).
+2. Give GitHub a way to reach the bot: let GitHub push events (instant, no API
+   quota) or let the bot poll (works anywhere, up to five minutes late).
+   `/github status` shows which mode is active.
+
+### Webhooks
+
+List one `secret:@:port` entry per webhook, separated by commas or semicolons,
+then restart:
+
+```dotenv
+GITHUB_WEBHOOK_SECRETS=first-repo-secret:@:8080, second-repo-secret:@:8081
+```
+
+The secret and its port travel together, so an entry cannot be paired with the
+wrong port, and each port keeps its own secret: a webhook that leaks or needs to
+be rotated is replaced on its own, without touching the others. The port is
+required and the parser reads the separator from the right, so a secret may
+contain `:@:` itself. A malformed entry stops the bot at startup with the secret
+masked in the message, rather than leaving a port silently closed.
+
+The bot listens on `POST /github/webhook` on each port, and `/github status`
+shows every URL. In each repository (or once for the whole organisation), open
+**Settings → Webhooks → Add webhook**:
+
+- **Payload URL**: one of the URLs shown by `/github status`
+- **Content type**: `application/json`
+- **Secret**: the secret of that same entry
+- **Events**: *Let me select individual events* → Releases, Issues, Issue
+  comments, Pull requests, Pull request reviews, Pushes
+
+A secret is only accepted on the port it is declared with, so a delivery signed
+with another entry's secret is rejected. `GITHUB_WEBHOOK_HOST` defaults to
+`0.0.0.0`; set it to `127.0.0.1` when a reverse proxy forwards the requests.
+Behind Docker, publish every port (see [Docker](#docker)).
+
+Deliveries are checked against `X-Hub-Signature-256` and anything unsigned or
+wrongly signed is rejected with 401, so a secret is mandatory. Without any entry
+the receiver stays off and the bot polls instead. GitHub does not redeliver a
+failed delivery, and a delivery that takes more than ten seconds counts as
+failed, so the handler only writes the event to SQLite and answers at once. If
+one port cannot be bound the others keep working and the failure is logged.
+
+A single worker posts the queue every five seconds, grouping events per channel
+into messages of up to ten embeds. That keeps a busy repository from hitting
+Discord's per-channel rate limit, and a redelivery of the same event is ignored
+because `X-GitHub-Delivery` is part of the primary key.
+
+### Polling
+
+Without `GITHUB_WEBHOOK_PORT` the bot polls `/repos/{owner}/{repo}/events` every
+five minutes and sends `If-None-Match`, so an unchanged repository does not
+count against the API quota. The first poll records the existing events
+silently, so the channel is not flooded.
+
+That endpoint is not real-time (30 seconds to 6 hours of latency) and truncates
+some payloads, which is why webhooks are the default choice. Set `GITHUB_TOKEN`
+in `.env` to raise the API limit; public repositories work without it.
 
 ## How modules work
 
@@ -474,7 +530,8 @@ docker compose up -d --build
 
 The compose file stores the SQLite database in the `bot-data` volume and restarts the
 bot unless it is stopped. The image runs as an unprivileged user and stops cleanly on
-SIGTERM.
+SIGTERM. To receive GitHub webhooks, uncomment the `ports` entries so each published
+port matches one `GITHUB_WEBHOOK_SECRETS` entry.
 
 ## Development
 

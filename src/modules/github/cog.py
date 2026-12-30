@@ -1,21 +1,27 @@
-"""GitHub feed: poll repository events and post them to a channel."""
+"""GitHub feed: receive repository webhooks and post them to a channel."""
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import logging
 import re
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 import aiohttp
 import discord
 from discord import app_commands
-from discord.ext import commands, tasks
+from discord.ext import tasks
 
 from cog import ModuleCog
 from errors import UserError
 from guild_settings import GuildSettings
 from modules.github.formatter import format_event
+from modules.github.publisher import GitHubPublisher
+from modules.github.queue import FAILED, PENDING, GitHubDeliveryRepository
 from modules.github.repository import GitHubSeenRepository
+from modules.github.service import GitHubWebhookService
 from ui import embeds
 
 if TYPE_CHECKING:
@@ -24,6 +30,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 REPO_PATTERN = re.compile(r"^[\w.-]+/[\w.-]+$")
+POLL_MINUTES = 5
+FLUSH_SECONDS = 5
+PRUNE_EVERY = 720  # one hour at FLUSH_SECONDS
 
 
 class GitHubCog(ModuleCog):
@@ -33,10 +42,42 @@ class GitHubCog(ModuleCog):
         super().__init__(bot)
         self.settings = GuildSettings(bot.db)
         self.seen = GitHubSeenRepository(bot.db)
+        self.queue = GitHubDeliveryRepository(bot.db)
+        self.webhook = GitHubWebhookService(self.queue, bot.settings)
+        self.publisher = GitHubPublisher(self.queue, self._resolve_channel)
         self.session: aiohttp.ClientSession | None = None
+        self._etags: dict[tuple[int, str], str] = {}
+        self._receiver_active = False
+        self._flushes = 0
 
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
+        if self.webhook.enabled:
+            listening = await self.webhook.start()
+            self._receiver_active = listening > 0
+            if listening < len(self.webhook.urls):
+                logger.error(
+                    "Only %d of %d GitHub webhook ports could be bound; check the logs",
+                    listening,
+                    len(self.webhook.urls),
+                )
+        if not self._receiver_active:
+            logger.info("GitHub feed uses polling every %d minutes", POLL_MINUTES)
+            self.poll.start()
+        self.flush.start()
+
+    async def cog_unload(self) -> None:
+        for loop in (self.flush, self.poll):
+            loop.cancel()
+        for loop in (self.flush, self.poll):
+            task = loop.get_task() if loop.is_running() else None
+            if task is not None:
+                with contextlib.suppress(asyncio.CancelledError):
+                    await task
+        await self.webhook.stop()
+        if self.session is not None:
+            await self.session.close()
+            self.session = None
 
     github = app_commands.Group(
         name="github",
@@ -105,6 +146,48 @@ class GitHubCog(ModuleCog):
             embed=embeds.info("Tracked repositories", text), ephemeral=True
         )
 
+    @github.command(name="status", description="Show how the GitHub feed is running.")
+    async def status(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        channel_id = await self.settings.get_int(interaction.guild_id, "github_channel_id")
+        repos = await self.settings.get_list(interaction.guild_id, "github_repos")
+        pending = await self.queue.count(PENDING)
+        failed = await self.queue.count(FAILED)
+        last_seen = await self.queue.last_received_at()
+
+        if self._receiver_active:
+            urls = "\n".join(f"• `{url}`" for url in self.webhook.urls)
+            mode = f"webhook, listening on\n{urls}"
+        else:
+            mode = f"polling every {POLL_MINUTES} minutes"
+        last = "never"
+        if last_seen:
+            with contextlib.suppress(ValueError):
+                last = discord.utils.format_dt(datetime.fromisoformat(last_seen), "R")
+        lines = [
+            f"**Mode:** {mode}",
+            f"**Channel:** {f'<#{channel_id}>' if channel_id else 'not set'}",
+            f"**Repositories:** {len(repos)}",
+            f"**Queue:** {pending} pending, {failed} failed",
+            f"**Last delivery:** {last}",
+        ]
+        if not self._receiver_active:
+            lines.append(
+                "Set `GITHUB_WEBHOOK_SECRETS` to entries such as `s3cret:@:8080` "
+                "to receive events instantly instead of polling."
+            )
+        await interaction.response.send_message(
+            embed=embeds.info("GitHub feed", "\n".join(lines)), ephemeral=True
+        )
+
+    async def _resolve_channel(self, guild_id: int) -> discord.TextChannel | None:
+        channel_id = await self.settings.get_int(guild_id, "github_channel_id")
+        if channel_id is None:
+            return None
+        channel = self.bot.get_channel(channel_id)
+        return channel if isinstance(channel, discord.TextChannel) else None
+
     def _ensure_session(self) -> aiohttp.ClientSession:
         if self.session is None:
             self.session = aiohttp.ClientSession(
@@ -116,19 +199,23 @@ class GitHubCog(ModuleCog):
             )
         return self.session
 
-    async def cog_unload(self) -> None:
-        self.poll.cancel()
-        if self.session is not None:
-            await self.session.close()
-            self.session = None
+    @tasks.loop(seconds=FLUSH_SECONDS)
+    async def flush(self) -> None:
+        try:
+            await self.publisher.flush()
+            self._flushes += 1
+            if self._flushes % PRUNE_EVERY == 0:
+                await self.queue.prune()
+        except Exception:
+            logger.exception("GitHub publisher cycle failed")
 
-    @commands.Cog.listener()
-    async def on_ready(self) -> None:
-        if not self.poll.is_running():
-            self.poll.start()
+    @flush.before_loop
+    async def before_flush(self) -> None:
+        await self.bot.wait_until_ready()
 
-    @tasks.loop(minutes=5)
+    @tasks.loop(minutes=POLL_MINUTES)
     async def poll(self) -> None:
+        """Fallback source when no webhook receiver is configured."""
         logger.debug("GitHub poll cycle for %d guild(s)", len(self.bot.guilds))
         for guild in self.bot.guilds:
             channel_id = await self.settings.get_int(guild.id, "github_channel_id")
@@ -152,19 +239,33 @@ class GitHubCog(ModuleCog):
         token = self.bot.settings.github_token_value
         if token:
             headers["Authorization"] = f"Bearer {token}"
+        etag = self._etags.get((guild_id, repo))
+        if etag:
+            headers["If-None-Match"] = etag
         try:
             async with session.get(url, headers=headers) as response:
+                if response.status == 304:
+                    logger.debug("GitHub repo=%s unchanged for guild %s", repo, guild_id)
+                    return
                 if response.status == 404:
                     logger.warning("GitHub repository not found: %s (guild %s)", repo, guild_id)
                     return
-                if response.status == 403:
-                    logger.warning("GitHub rate limit reached for %s (guild %s)", repo, guild_id)
+                if response.status in {403, 429}:
+                    logger.warning(
+                        "GitHub rate limit reached for %s (guild %s, reset %s)",
+                        repo,
+                        guild_id,
+                        response.headers.get("X-RateLimit-Reset") or "unknown",
+                    )
                     return
                 if response.status >= 400:
                     logger.warning(
                         "GitHub API %s for %s (guild %s)", response.status, repo, guild_id
                     )
                     return
+                new_etag = response.headers.get("ETag")
+                if new_etag:
+                    self._etags[(guild_id, repo)] = new_etag
                 events = await response.json()
         except (aiohttp.ClientError, TimeoutError):
             logger.warning("GitHub request failed for %s (guild %s)", repo, guild_id, exc_info=True)
