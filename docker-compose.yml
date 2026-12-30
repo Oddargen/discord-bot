@@ -6,11 +6,10 @@ services:
       DATABASE_PATH: /data/bot.db
     volumes:
       - bot-data:/data
-    # Uncomment to receive GitHub webhooks, one line per GITHUB_WEBHOOK_SECRETS
-    # entry, with the published port equal to the port in that entry.
+    # Uncomment to receive GitHub webhooks; keep the published port equal to
+    # GITHUB_WEBHOOK_PORT in .env.
     # ports:
     #   - "8080:8080"
-    #   - "8081:8081"
     restart: unless-stopped
     stop_grace_period: 15s
 

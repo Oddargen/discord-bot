@@ -6,10 +6,11 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from modules.github.formatter import format_webhook
-from modules.github.webhook import WebhookListeners
+from modules.github.webhook import WebhookReceiver
 
 if TYPE_CHECKING:
     from config import Settings
+    from modules.github.hooks import GitHubHookRepository
     from modules.github.queue import GitHubDeliveryRepository
 
 logger = logging.getLogger(__name__)
@@ -18,25 +19,43 @@ logger = logging.getLogger(__name__)
 class GitHubWebhookService:
     """Receive GitHub deliveries and queue one copy per interested guild."""
 
-    def __init__(self, queue: GitHubDeliveryRepository, settings: Settings) -> None:
+    def __init__(
+        self,
+        queue: GitHubDeliveryRepository,
+        hooks: GitHubHookRepository,
+        settings: Settings,
+    ) -> None:
         self.queue = queue
-        self.listeners = WebhookListeners(
-            settings.github_webhook_secrets, self.handle, host=settings.github_webhook_host
+        self.hooks = hooks
+        self.static_secret = settings.github_webhook_secret_value
+        self.receiver = WebhookReceiver(
+            self.secrets,
+            self.handle,
+            host=settings.github_webhook_host,
+            port=settings.github_webhook_port,
+            public_url=settings.github_webhook_public_url,
         )
 
     @property
     def enabled(self) -> bool:
-        return self.listeners.enabled
+        return self.receiver.enabled
 
     @property
-    def urls(self) -> list[str]:
-        return self.listeners.urls
+    def url(self) -> str:
+        return self.receiver.url
 
-    async def start(self) -> int:
-        return await self.listeners.start()
+    async def secrets(self) -> list[str]:
+        """Secrets of the registered webhooks, plus the optional static one."""
+        secrets = await self.hooks.secrets()
+        if self.static_secret:
+            secrets.append(self.static_secret)
+        return secrets
+
+    async def start(self) -> bool:
+        return await self.receiver.start()
 
     async def stop(self) -> None:
-        await self.listeners.stop()
+        await self.receiver.stop()
 
     async def handle(self, event: str, delivery_id: str, payload: dict[str, Any]) -> int:
         """Queue a delivery; returns how many guilds will see it."""

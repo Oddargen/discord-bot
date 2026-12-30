@@ -35,4 +35,16 @@ MIGRATIONS = [
             ON github_deliveries (status, received_at);
         """,
     ),
+    Migration(
+        version=3,
+        statements="""
+        CREATE TABLE IF NOT EXISTS github_webhooks (
+            repo TEXT PRIMARY KEY,
+            hook_id INTEGER NOT NULL,
+            secret TEXT NOT NULL,
+            url TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        );
+        """,
+    ),
 ]

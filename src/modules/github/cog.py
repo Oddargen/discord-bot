@@ -18,6 +18,15 @@ from cog import ModuleCog
 from errors import UserError
 from guild_settings import GuildSettings
 from modules.github.formatter import format_event
+from modules.github.hooks import (
+    EVENTS,
+    GitHubHook,
+    GitHubHookClient,
+    GitHubHookError,
+    GitHubHookRepository,
+    new_secret,
+    now_iso,
+)
 from modules.github.publisher import GitHubPublisher
 from modules.github.queue import FAILED, PENDING, GitHubDeliveryRepository
 from modules.github.repository import GitHubSeenRepository
@@ -43,7 +52,8 @@ class GitHubCog(ModuleCog):
         self.settings = GuildSettings(bot.db)
         self.seen = GitHubSeenRepository(bot.db)
         self.queue = GitHubDeliveryRepository(bot.db)
-        self.webhook = GitHubWebhookService(self.queue, bot.settings)
+        self.hooks = GitHubHookRepository(bot.db)
+        self.webhook = GitHubWebhookService(self.queue, self.hooks, bot.settings)
         self.publisher = GitHubPublisher(self.queue, self._resolve_channel)
         self.session: aiohttp.ClientSession | None = None
         self._etags: dict[tuple[int, str], str] = {}
@@ -53,14 +63,7 @@ class GitHubCog(ModuleCog):
     async def cog_load(self) -> None:
         await self.settings.ensure_schema()
         if self.webhook.enabled:
-            listening = await self.webhook.start()
-            self._receiver_active = listening > 0
-            if listening < len(self.webhook.urls):
-                logger.error(
-                    "Only %d of %d GitHub webhook ports could be bound; check the logs",
-                    listening,
-                    len(self.webhook.urls),
-                )
+            self._receiver_active = await self.webhook.start()
         if not self._receiver_active:
             logger.info("GitHub feed uses polling every %d minutes", POLL_MINUTES)
             self.poll.start()
@@ -83,6 +86,12 @@ class GitHubCog(ModuleCog):
         name="github",
         description="Configure the GitHub feed.",
         guild_only=True,
+    )
+
+    webhook = app_commands.Group(
+        name="webhook",
+        description="Manage the webhooks the bot creates on GitHub.",
+        parent=github,
     )
 
     @github.command(name="channel", description="Set the GitHub notification channel.")
@@ -156,9 +165,9 @@ class GitHubCog(ModuleCog):
         failed = await self.queue.count(FAILED)
         last_seen = await self.queue.last_received_at()
 
+        hooks = await self.hooks.all()
         if self._receiver_active:
-            urls = "\n".join(f"• `{url}`" for url in self.webhook.urls)
-            mode = f"webhook, listening on\n{urls}"
+            mode = f"webhook on `{self.webhook.url}`"
         else:
             mode = f"polling every {POLL_MINUTES} minutes"
         last = "never"
@@ -167,6 +176,7 @@ class GitHubCog(ModuleCog):
                 last = discord.utils.format_dt(datetime.fromisoformat(last_seen), "R")
         lines = [
             f"**Mode:** {mode}",
+            f"**Webhooks:** {len(hooks)} registered",
             f"**Channel:** {f'<#{channel_id}>' if channel_id else 'not set'}",
             f"**Repositories:** {len(repos)}",
             f"**Queue:** {pending} pending, {failed} failed",
@@ -174,12 +184,133 @@ class GitHubCog(ModuleCog):
         ]
         if not self._receiver_active:
             lines.append(
-                "Set `GITHUB_WEBHOOK_SECRETS` to entries such as `s3cret:@:8080` "
-                "to receive events instantly instead of polling."
+                "Set `GITHUB_WEBHOOK_PORT` and `GITHUB_WEBHOOK_PUBLIC_URL`, then run "
+                "`/github webhook register` to receive events instantly instead of polling."
             )
         await interaction.response.send_message(
             embed=embeds.info("GitHub feed", "\n".join(lines)), ephemeral=True
         )
+
+    @webhook.command(
+        name="register", description="Create or refresh the GitHub webhook of a repository."
+    )
+    @app_commands.describe(repo="Repository in owner/repo format")
+    @app_commands.default_permissions(manage_guild=True)
+    async def register_webhook(self, interaction: discord.Interaction, repo: str) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        normalized = repo.strip()
+        if not REPO_PATTERN.fullmatch(normalized):
+            raise UserError("Use the `owner/repo` format.")
+        if not self.bot.settings.github_webhook_public_url:
+            raise UserError(
+                "Set `GITHUB_WEBHOOK_PUBLIC_URL` to the address GitHub can reach, then restart."
+            )
+        token = self.bot.settings.github_token_value
+        if not token:
+            raise UserError(
+                "Set `GITHUB_TOKEN` to a token with the `admin:repo_hook` scope, then restart."
+            )
+
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        hook = await self._register(normalized, token)
+
+        repos = await self.settings.get_list(interaction.guild_id, "github_repos")
+        added = hook.repo not in {item.lower() for item in repos}
+        if added:
+            repos.append(hook.repo)
+            await self.settings.set(interaction.guild_id, "github_repos", ",".join(repos))
+
+        lines = [
+            f"GitHub sends `{', '.join(EVENTS)}` for `{hook.repo}` to `{hook.url}`.",
+        ]
+        if added:
+            lines.append(f"`{hook.repo}` was added to this server's tracked repositories.")
+        if not self._receiver_active:
+            lines.append(
+                "The receiver is off: set `GITHUB_WEBHOOK_PORT` so the bot listens on that address."
+            )
+        if not await self.settings.get_int(interaction.guild_id, "github_channel_id"):
+            lines.append("No channel yet: set one with `/github channel`.")
+        await interaction.followup.send(
+            embed=embeds.success("Webhook registered", "\n".join(lines)), ephemeral=True
+        )
+
+    @webhook.command(name="list", description="List the webhooks the bot created on GitHub.")
+    async def list_webhooks(self, interaction: discord.Interaction) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        hooks = await self.hooks.all()
+        if not hooks:
+            description = "No webhook registered yet. Run `/github webhook register`."
+        else:
+            current = self.webhook.url
+            lines = []
+            for hook in hooks[:15]:
+                stale = "" if hook.url == current else " — stale URL, register it again"
+                lines.append(f"• `{hook.repo}` (hook {hook.hook_id}){stale}")
+            if len(hooks) > 15:
+                lines.append(f"… and {len(hooks) - 15} more")
+            description = "\n".join(lines)
+        await interaction.response.send_message(
+            embed=embeds.info("Registered webhooks", description), ephemeral=True
+        )
+
+    @webhook.command(name="remove", description="Delete the GitHub webhook of a repository.")
+    @app_commands.describe(repo="Repository in owner/repo format")
+    @app_commands.default_permissions(manage_guild=True)
+    async def remove_webhook(self, interaction: discord.Interaction, repo: str) -> None:
+        if interaction.guild_id is None:
+            raise UserError("This command can only be used in a server.")
+        hook = await self.hooks.get(repo.strip())
+        if hook is None:
+            raise UserError(f"No webhook is registered for `{repo.strip()}`.")
+        token = self.bot.settings.github_token_value
+        if token:
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            client = self._hook_client(token)
+            try:
+                await client.delete(hook.repo, hook.hook_id)
+            except GitHubHookError as exc:
+                raise UserError(str(exc)) from exc
+        await self.hooks.delete(hook.repo)
+        logger.info("Removed GitHub webhook %s (hook %s)", hook.repo, hook.hook_id)
+        description = f"`{hook.repo}` no longer sends events here."
+        if not token:
+            description += "\nDelete the hook in the repository settings on GitHub to stop it."
+        await self._finish(interaction, embeds.success("Webhook removed", description))
+
+    async def _register(self, repo: str, token: str) -> GitHubHook:
+        url = self.webhook.url
+        secret = new_secret()
+        client = self._hook_client(token)
+        existing = await self.hooks.get(repo)
+        hook_id = 0
+        if existing is not None:
+            try:
+                await client.update(repo, existing.hook_id, url, secret)
+                hook_id = existing.hook_id
+            except GitHubHookError as exc:
+                if exc.status != 404:
+                    raise UserError(str(exc)) from exc
+        if not hook_id:
+            try:
+                hook_id = await client.create(repo, url, secret)
+            except GitHubHookError as exc:
+                raise UserError(str(exc)) from exc
+        hook = GitHubHook(repo.lower(), hook_id, secret, url, now_iso())
+        await self.hooks.save(hook)
+        logger.info("Registered GitHub webhook %s (hook %s) on %s", hook.repo, hook_id, url)
+        return hook
+
+    def _hook_client(self, token: str) -> GitHubHookClient:
+        return GitHubHookClient(self._ensure_session(), token)
+
+    async def _finish(self, interaction: discord.Interaction, embed: discord.Embed) -> None:
+        if interaction.response.is_done():
+            await interaction.followup.send(embed=embed, ephemeral=True)
+        else:
+            await interaction.response.send_message(embed=embed, ephemeral=True)
 
     async def _resolve_channel(self, guild_id: int) -> discord.TextChannel | None:
         channel_id = await self.settings.get_int(guild_id, "github_channel_id")
