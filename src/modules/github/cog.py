@@ -209,7 +209,9 @@ class GitHubCog(ModuleCog):
         token = self.bot.settings.github_token_value
         if not token:
             raise UserError(
-                "Set `GITHUB_TOKEN` to a token with the `admin:repo_hook` scope, then restart."
+                "Set `GITHUB_TOKEN` to a token that can manage webhooks — `admin:repo_hook` "
+                "on a classic token, `Webhooks: Read and write` on a fine-grained one — "
+                "then restart."
             )
 
         await interaction.response.defer(ephemeral=True, thinking=True)

@@ -30,6 +30,16 @@ EVENTS = (
 DEFAULT_API_URL = "https://api.github.com"
 SECRET_BYTES = 32
 
+HINTS = {
+    401: "the token is invalid or expired",
+    404: "the repository does not exist or the token cannot see it",
+    422: "GitHub refused the webhook configuration",
+}
+FINE_GRAINED_HINT = (
+    "a fine-grained token needs the 'Webhooks: Read and write' repository permission "
+    "and the repository selected, a classic token needs the admin:repo_hook scope"
+)
+
 
 @dataclass(frozen=True, slots=True)
 class GitHubHook:
@@ -163,19 +173,50 @@ class GitHubHookClient:
         status, payload = await self._request("POST", self._url(repo), json=body)
         hook_id = payload.get("id")
         if status not in (200, 201) or not isinstance(hook_id, int):
-            raise GitHubHookError(_describe(status, payload, "create"), status)
+            raise await self._failure(status, payload, "create")
         return hook_id
 
     async def update(self, repo: str, hook_id: int, url: str, secret: str) -> None:
         body = {"active": True, "events": list(EVENTS), "config": self._config(url, secret)}
         status, payload = await self._request("PATCH", self._url(repo, hook_id), json=body)
         if status not in (200, 201):
-            raise GitHubHookError(_describe(status, payload, "update"), status)
+            raise await self._failure(status, payload, "update")
 
     async def delete(self, repo: str, hook_id: int) -> None:
         status, payload = await self._request("DELETE", self._url(repo, hook_id))
         if status not in (204, 404):
-            raise GitHubHookError(_describe(status, payload, "delete"), status)
+            raise await self._failure(status, payload, "delete")
+
+    async def _failure(self, status: int, payload: dict[str, Any], action: str) -> GitHubHookError:
+        hint = HINTS.get(status)
+        if status == 403:
+            scopes = await self._token_scopes()
+            hint = (
+                f"the token scopes are {scopes}; a classic token needs admin:repo_hook"
+                if scopes
+                else FINE_GRAINED_HINT
+            )
+        elif status == 404:
+            hint = (
+                "the repository does not exist, or it is not in the token's selected repositories"
+            )
+        return GitHubHookError(_describe(status, payload, action, hint), status)
+
+    async def _token_scopes(self) -> str | None:
+        """Classic token scopes, or ``None`` when the token does not report any.
+
+        GitHub only fills ``X-OAuth-Scopes`` for classic tokens, so an empty
+        answer means either a fine-grained token or a classic one with no scope.
+        """
+        try:
+            async with self.session.get(
+                f"{self.api_url}/user",
+                headers=self._headers(),
+                timeout=aiohttp.ClientTimeout(10),
+            ) as response:
+                return (response.headers.get("X-OAuth-Scopes") or "").strip() or None
+        except (TimeoutError, aiohttp.ClientError):
+            return None
 
     async def _request(
         self, method: str, url: str, *, json: dict[str, Any] | None = None
@@ -195,13 +236,8 @@ class GitHubHookClient:
             raise GitHubHookError(f"GitHub is unreachable ({exc.__class__.__name__})") from exc
 
 
-def _describe(status: int, payload: dict[str, Any], action: str) -> str:
-    hint = {
-        401: "the token is invalid",
-        403: "the token needs the admin:repo_hook scope",
-        404: "the repository does not exist or the token cannot see it",
-        422: "GitHub refused the webhook configuration",
-    }.get(status)
+def _describe(status: int, payload: dict[str, Any], action: str, hint: str | None = None) -> str:
+    hint = hint or HINTS.get(status)
     summary = f"Cannot {action} the webhook (HTTP {status})"
     if hint:
         summary = f"{summary}: {hint}"

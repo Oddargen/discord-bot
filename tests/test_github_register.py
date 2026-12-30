@@ -29,14 +29,20 @@ class FakeGitHub:
         self.requests: list[tuple[str, str, dict[str, Any]]] = []
         self.hooks: dict[int, dict[str, Any]] = {}
         self.status = {"POST": 201, "PATCH": 200, "DELETE": 204}
+        self.scopes: str | None = None
         self.next_id = 77
 
     def app(self) -> web.Application:
         application = web.Application()
+        application.router.add_get("/user", self.user)
         application.router.add_post("/repos/{owner}/{repo}/hooks", self.create)
         application.router.add_patch("/repos/{owner}/{repo}/hooks/{hook_id}", self.update)
         application.router.add_delete("/repos/{owner}/{repo}/hooks/{hook_id}", self.delete)
         return application
+
+    async def user(self, request: web.Request) -> web.Response:
+        headers = {} if self.scopes is None else {"X-OAuth-Scopes": self.scopes}
+        return web.json_response({"login": "octo"}, headers=headers)
 
     async def create(self, request: web.Request) -> web.Response:
         body = await request.json()
@@ -217,15 +223,48 @@ async def test_register_reports_missing_configuration(database, settings) -> Non
 async def test_register_shows_github_errors(database) -> None:
     fake = FakeGitHub()
     fake.status["POST"] = 403
+    fake.scopes = "repo, read:user"
     async with TestServer(fake.app()) as server:
         cog = await build(database, make_settings(), server)
         try:
-            with pytest.raises(UserError, match="admin:repo_hook"):
+            with pytest.raises(UserError) as excinfo:
                 await cog.register_webhook.callback(cog, FakeInteraction(), "o/r")
         finally:
             await cog.cog_unload()
 
+    message = str(excinfo.value)
+    assert "repo, read:user" in message
+    assert "admin:repo_hook" in message
     assert await cog.hooks.get("o/r") is None
+
+
+async def test_forbidden_hint_names_the_fine_grained_permission(database) -> None:
+    fake = FakeGitHub()
+    fake.status["POST"] = 403
+    async with TestServer(fake.app()) as server:
+        cog = await build(database, make_settings(), server)
+        try:
+            with pytest.raises(UserError) as excinfo:
+                await cog.register_webhook.callback(cog, FakeInteraction(), "o/r")
+        finally:
+            await cog.cog_unload()
+
+    message = str(excinfo.value)
+    assert "Webhooks: Read and write" in message
+    assert "selected repositories" not in message
+    assert await cog.hooks.get("o/r") is None
+
+
+async def test_missing_repository_hint_mentions_the_selected_list(database) -> None:
+    fake = FakeGitHub()
+    fake.status["POST"] = 404
+    async with TestServer(fake.app()) as server:
+        cog = await build(database, make_settings(), server)
+        try:
+            with pytest.raises(UserError, match="selected repositories"):
+                await cog.register_webhook.callback(cog, FakeInteraction(), "o/r")
+        finally:
+            await cog.cog_unload()
 
 
 async def test_remove_deletes_the_hook_on_github(database) -> None:
